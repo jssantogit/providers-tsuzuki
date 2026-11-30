@@ -378,7 +378,10 @@ for (const [reason, data] of [
 }
 requestedFeed = [validChapter({ attributes: { chapter: null, translatedLanguage: "en" } })];
 const unnumbered = await chapters({ binding: sourceBinding });
-assert.deepEqual(unnumbered.items, [], "valid unnumbered source chapters cannot invent ordinal numbers");
+assert.equal(unnumbered.items.length, 1, "research inventory preserves unnumbered observations");
+assert.equal(unnumbered.items[0].rawNumber, null, "valid unnumbered source chapters cannot invent ordinal numbers");
+assert.equal(unnumbered.items[0].rawLabel, "Unnumbered");
+assert.equal(unnumbered.items[0].providerChapterId, "mangadex:" + chapterId);
 requestedFeed = [];
 const emptySource = await chapters({ binding: sourceBinding });
 assert.deepEqual(emptySource, { items: [], nextCursor: null });
