@@ -194,7 +194,7 @@ function sourceChapterVolume(item) {
   return volume;
 }
 
-function mergeChapterVariants(items) {
+function mergeChapterVariants(items, preserveReleases = false) {
   const selected = new Map();
   for (const item of items) {
     const rawNumber = item?.number;
@@ -208,8 +208,20 @@ function mergeChapterVariants(items) {
     // A chapter number can restart across volumes. Only compare official/fan
     // variants within the same attested volume (or both unknown).
     const volume = sourceChapterVolume(item);
-    const key = `${volume == null ? "?" : volume}:${number}`;
+    const key = preserveReleases ? String(item.id) : `${volume == null ? "?" : volume}:${number}`;
     const current = selected.get(key);
+    if (preserveReleases && current != null) {
+      // The same ID cannot represent conflicting source observations.
+      if (Number(current.number) !== number ||
+          sourceChapterVolume(current) !== volume ||
+          cleanText(current.name) !== cleanText(item.name) ||
+          cleanText(current.type) !== cleanText(item.type) ||
+          cleanText(current.language) !== cleanText(item.language) ||
+          String(current.createdAt ?? "") !== String(item.createdAt ?? "")) {
+        throw new Error("MangaFire conflicting chapter release ID");
+      }
+      continue;
+    }
     if (current == null || preferChapterVariant(item, current)) {
       selected.set(key, item);
     }
@@ -502,7 +514,10 @@ async function chapters(input) {
   }
   // Exclude mislabeled full volumes *before* choosing official/newest variants:
   // otherwise a "Ch. 0 - Volume 112" can displace a real prologue.
-  for (const item of mergeChapterVariants(facetItems)) {
+  // Explicit research-only request; existing Host DTO does not send it.
+  // Keep the default Reader-facing selection and filtering unchanged.
+  const preserveReleases = input?.inventoryEvidenceVersion === 1;
+  for (const item of mergeChapterVariants(facetItems, preserveReleases)) {
     const id = item?.id == null ? "" : String(item.id);
     const number = Number(item?.number);
     if (!id || !Number.isFinite(number)) continue;
