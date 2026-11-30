@@ -288,12 +288,14 @@ export async function chapters(input) {
     }
     const rawChapter = text(attrs.chapter, 32);
     const number = numericChapter(rawChapter);
-    if (number === null || seen.has(item.id)) continue;
-    seen.add(item.id);
+    const releaseId = item.id.toLowerCase();
+    if (seen.has(releaseId)) throw new Error("MangaAll duplicate chapter response");
+    seen.add(releaseId);
     const title = text(attrs.title, 4096) || null;
     items.push({
       providerChapterId: SOURCE + ":" + item.id.toLowerCase(),
-      rawLabel: "Ch. " + rawChapter + (title ? " - " + title.slice(0, 4000) : ""),
+      // Do not turn an unnumbered release into a numbered chapter using its title.
+      rawLabel: number === null ? "Unnumbered" : "Ch. " + rawChapter + (title ? " - " + title.slice(0, 4000) : ""),
       rawNumber: number,
       title,
       language,
