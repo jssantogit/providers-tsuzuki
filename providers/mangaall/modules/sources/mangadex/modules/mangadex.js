@@ -299,10 +299,6 @@ export async function chapters(input) {
       language,
       scanlationGroup: groupName(item.relationships),
       releaseDateMillis: publishedDate(attrs),
-      // Retain the release for identity evidence, but exclude direct Reader delivery.
-      // Do not export or follow the external URL. Match the pages() denial rule.
-      ...(attrs.externalUrl != null && (typeof attrs.externalUrl !== "string" || attrs.externalUrl.trim())
-        ? { externalDeliveryOnly: true } : {}),
     });
   }
   return { items, nextCursor };

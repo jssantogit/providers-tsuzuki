@@ -14,4 +14,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node tooling/test_mangaall_mangadex_evidence.mjs
+      - run: python3 tooling/test_mangaall_signed_source_parity.py
+      - run: python3 tooling/mangaall_external_delivery_overlay.py unsigned-external-delivery
+      - run: node tooling/test_mangaall_external_delivery_overlay.mjs unsigned-external-delivery

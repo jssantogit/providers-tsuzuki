@@ -383,16 +383,5 @@ requestedFeed = [];
 const emptySource = await chapters({ binding: sourceBinding });
 assert.deepEqual(emptySource, { items: [], nextCursor: null });
 assert.equal(chapterFeedCalls, 9, "no extra upstream HTTP retries or backdoor chapter/detail lookup");
-for (const [external, blocked] of [[null, false], ["", false], ["  ", false],
-  ["https://publisher.example/owned", true], [123, true]]) {
-  requestedFeed = [validChapter({ attributes: { chapter: "1", translatedLanguage: "en", externalUrl: external } })];
-  const result = await chapters({ binding: sourceBinding });
-  assert.equal(result.items.length, 1, "external releases still carry chapter identity evidence");
-  assert.equal(result.items[0].rawNumber, 1);
-  assert.equal(result.items[0].externalDeliveryOnly === true, blocked);
-  assert.equal(JSON.stringify(result).includes("publisher.example"), false);
-  assert.equal("externalUrl" in result.items[0], false);
-}
-assert.equal(chapterFeedCalls, 14, "delivery metadata must not cause extra requests");
 
 console.log("MangaDex exact work+author verification and source-language chapter coverage OK");
