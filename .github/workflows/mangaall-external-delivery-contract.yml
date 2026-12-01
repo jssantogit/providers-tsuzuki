@@ -1,0 +1,17 @@
+name: MangaALL external delivery metadata contract
+on:
+  push:
+    branches: ['research/mangaall-external-delivery-*']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tooling/test_mangaall_mangadex_evidence.mjs
