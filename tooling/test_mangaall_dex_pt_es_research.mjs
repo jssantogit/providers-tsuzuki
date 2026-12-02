@@ -11,6 +11,8 @@ const {createMangaAllReading} = await get("modules/router.js");
 const dex = await get("modules/sources/mangadex/modules/mangadex.js");
 const manga = "11111111-2222-4333-8444-555555555555";
 const chapter = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const secondChapter = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeef";
+const secondManga = "11111111-2222-4333-8444-555555555556";
 let calls = [];
 let lang = "pt";
 let responseLanguage = null;
@@ -24,21 +26,22 @@ globalThis.tsuzuki = {http:{async request(method, raw) {
   calls.push(url);
   if (url.pathname === "/manga") {
     const offset = Number(url.searchParams.get("offset"));
-    return answer({offset,total:2,data:[{type:"manga",id:manga,attributes:{title:{en:"Fixture"}}}]});
+    return answer({offset,total:2,data:[{type:"manga",id:offset === 0 ? manga : secondManga,attributes:{title:{en:"Fixture"}}}]});
   }
   const item = {type:"chapter",id:chapter,attributes:{chapter:"1",translatedLanguage:responseLanguage ?? lang},
     relationships:[{type:"manga",id:foreignWork ? chapter : manga}]};
   if (url.pathname === "/chapter") {
     assert.deepEqual(url.searchParams.getAll("translatedLanguage[]"),[lang]);
     const offset = Number(url.searchParams.get("offset"));
-    return answer({offset,total:empty ? 0 : 2,data:empty ? [] : [item]});
+    return answer({offset,total:empty ? 0 : 2,data:empty ? [] : [{...item,id:offset === 0 ? chapter : secondChapter,attributes:{...item.attributes,chapter:String(offset + 1)}}]});
   }
   if (url.pathname === "/chapter/" + chapter) return answer({data:item});
   if (url.pathname === "/at-home/server/" + chapter)
     return answer({baseUrl:"https://uploads.mangadex.org",chapter:{hash:"1234567890abcdef",data:["page.png"]}});
   throw Error("Unexpected route");
 }}};
-const forbidden = new Proxy({}, {get(){throw Error("foreign source touched");}});
+let foreignCalls = 0;
+const forbidden = new Proxy({}, {get(){foreignCalls++; throw Error("foreign source touched");}});
 const router = createMangaAllReading({mangadex:dex,mangadot:forbidden,mangafire:forbidden});
 const binding = facetId => ({externalWorkId:"mangadex:"+manga,facetId});
 const lookup = (facet,cursor=null) => router.lookup({titles:["Fixture"],requestedLanguage:facet,cursor});
@@ -53,7 +56,9 @@ for (const facet of ["pt","es"]) {
   await assert.rejects(lookup("en",first.nextCursor),/cursor/i);
   await assert.rejects(lookup(facet,JSON.stringify({v:1,remaining:{mangadex:"1"}})),/cursor/i);
   assert.equal(calls.length,before);
-  assert.equal((await lookup(facet,first.nextCursor)).nextCursor,null);
+  const lastLookup = await lookup(facet,first.nextCursor);
+  assert.equal(lastLookup.nextCursor,null);
+  assert.deepEqual([...first.items,...lastLookup.items].map(x=>x.externalWorkId),["mangadex:"+manga,"mangadex:"+secondManga]);
   const inventory = await chapters(facet);
   assert.equal(inventory.items[0].language,facet);
   assert.equal(inventory.nextCursor,"chapters:"+facet+":"+manga+":1");
@@ -63,7 +68,10 @@ for (const facet of ["pt","es"]) {
   await assert.rejects(router.chapters({binding:{externalWorkId:"mangadex:"+chapter,facetId:facet},cursor:inventory.nextCursor}),/cursor/i);
   await assert.rejects(chapters(facet,"chapters:"+facet+":1"),/cursor/i);
   assert.equal(calls.length,count);
-  assert.equal((await chapters(facet,inventory.nextCursor)).nextCursor,null);
+  const lastInventory = await chapters(facet,inventory.nextCursor);
+  assert.equal(lastInventory.nextCursor,null);
+  assert.deepEqual([...inventory.items,...lastInventory.items].map(x=>x.providerChapterId),["mangadex:"+chapter,"mangadex:"+secondChapter]);
+  assert.deepEqual([...inventory.items,...lastInventory.items].map(x=>x.rawNumber),[1,2]);
   responseLanguage = "pt-br";
   await assert.rejects(chapters(facet),/language mismatch/i);
   const wrongPages = await router.pages({binding:binding(facet),providerChapterId:"mangadex:"+chapter,diagnosticsVersion:2});
@@ -83,4 +91,5 @@ for (const facet of ["pt","es"]) {
   await assert.rejects(router.pages({binding:{externalWorkId:"mangafire:abc",facetId:facet},providerChapterId:"mangafire:1"}),/unsupported language/i);
   assert.equal(calls.length,denied);
 }
+assert.equal(foreignCalls,0);
 console.log("MANGAALL_PT_ES_OFFLINE|facets=2|lookup=PASS|cursor=PASS|chapters=PASS|pages=PASS|foreign_source=DENIED|network=MOCK_ONLY");
