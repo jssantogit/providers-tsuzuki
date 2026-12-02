@@ -66,17 +66,18 @@ def stage(destination):
     text = replace_once(text, 'function offsetFromCursor(cursor) {', '''
 function isNewFacet(language) { return language === "pt" || language === "es"; }
 
-function offsetFromCursor(cursor, language, lane) {'''.strip())
+function offsetFromCursor(cursor, language, lane, scope = "") {'''.strip())
     text = replace_once(text, 'const value = String(cursor);', '''
   let value = String(cursor);
   if (isNewFacet(language)) {
-    const prefix = lane + ":" + language + ":";
+    const prefix = lane + ":" + language + ":" + (scope ? scope + ":" : "");
     if (!value.startsWith(prefix)) throw new Error("MangaAll invalid cursor");
     value = value.slice(prefix.length);
   }'''.strip())
     text = replace_once(text, 'function expectPage(data, offset, size) {', '''
-function scopedCursor(cursor, language, lane) {
-  return cursor != null && isNewFacet(language) ? lane + ":" + language + ":" + cursor : cursor;
+function scopedCursor(cursor, language, lane, scope = "") {
+  return cursor != null && isNewFacet(language)
+    ? lane + ":" + language + ":" + (scope ? scope + ":" : "") + cursor : cursor;
 }
 
 function expectPage(data, offset, size) {'''.strip())
@@ -88,9 +89,9 @@ const language = input?.requestedLanguage;
     text = replace_once(text, 'const nextCursor = expectPage(response, offset, SEARCH_PAGE_SIZE);',
         'const nextCursor = scopedCursor(expectPage(response, offset, SEARCH_PAGE_SIZE), language, "lookup");')
     text = replace_once(text, 'const offset = offsetFromCursor(input?.cursor);\n  const response = await getMangaDexJson("/chapter",',
-        'const offset = offsetFromCursor(input?.cursor, language, "chapters");\n  const response = await getMangaDexJson("/chapter",')
+        'const offset = offsetFromCursor(input?.cursor, language, "chapters", mangaId);\n  const response = await getMangaDexJson("/chapter",')
     text = replace_once(text, 'const nextCursor = expectPage(response, offset, CHAPTER_PAGE_SIZE);',
-        'const nextCursor = scopedCursor(expectPage(response, offset, CHAPTER_PAGE_SIZE), language, "chapters");')
+        'const nextCursor = scopedCursor(expectPage(response, offset, CHAPTER_PAGE_SIZE), language, "chapters", mangaId);')
     dex.write_text(text)
     for name, pin in PINS.items():
         assert blob_sha((source / name).read_bytes()) == pin, name

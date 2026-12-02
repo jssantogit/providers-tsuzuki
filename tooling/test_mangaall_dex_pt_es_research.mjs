@@ -56,10 +56,12 @@ for (const facet of ["pt","es"]) {
   assert.equal((await lookup(facet,first.nextCursor)).nextCursor,null);
   const inventory = await chapters(facet);
   assert.equal(inventory.items[0].language,facet);
-  assert.equal(inventory.nextCursor,"chapters:"+facet+":1");
+  assert.equal(inventory.nextCursor,"chapters:"+facet+":"+manga+":1");
   const count = calls.length;
   await assert.rejects(chapters(facet === "pt" ? "es" : "pt",inventory.nextCursor),/cursor/i);
   await assert.rejects(chapters(facet,"1"),/cursor/i);
+  await assert.rejects(router.chapters({binding:{externalWorkId:"mangadex:"+chapter,facetId:facet},cursor:inventory.nextCursor}),/cursor/i);
+  await assert.rejects(chapters(facet,"chapters:"+facet+":1"),/cursor/i);
   assert.equal(calls.length,count);
   assert.equal((await chapters(facet,inventory.nextCursor)).nextCursor,null);
   responseLanguage = "pt-br";
