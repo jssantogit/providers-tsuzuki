@@ -1,0 +1,26 @@
+name: MangaALL MangaDex PT and ES offline research
+on:
+  push:
+    branches: ['research/mangaall-dex-pt-es-facets-20261202']
+    paths:
+      - 'tooling/stage_mangaall_dex_pt_es_research.py'
+      - 'tooling/test_mangaall_dex_pt_es_research.mjs'
+      - '.github/workflows/mangaall-dex-pt-es-research.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Stage isolated research source and verify exact language contracts
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          python3 tooling/stage_mangaall_dex_pt_es_research.py "$dir/fixture"
+          node tooling/test_mangaall_dex_pt_es_research.mjs "$dir/fixture"
+          git diff --exit-code -- providers dist
