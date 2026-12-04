@@ -123,7 +123,10 @@ assert.deepEqual(native.items, [nativeRow]);
 await assert.rejects(
   bridge.futureMangaDotChaptersViaNativeHost(
     { binding: { externalWorkId: "mangadot:131", facetId: "en" } },
-    { async start() { return JSON.stringify({ items: [{ ...nativeRow, rawNumber: "null" }], nextCursor: null }); } },
+    {
+      async start() { return JSON.stringify({ items: [{ ...nativeRow, rawNumber: "null" }], nextCursor: null }); },
+      async next() { throw new Error("Unexpected continuation"); },
+    },
   ),
   /INVALID_SOURCE_CHAPTER/,
 );
