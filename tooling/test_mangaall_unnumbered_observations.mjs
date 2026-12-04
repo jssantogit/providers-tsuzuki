@@ -79,7 +79,7 @@ const inventory = await dex.chapters({
 assert.equal(inventory.items.length, 1);
 assert.deepEqual(inventory.items[0], {
   providerChapterId: "mangadex:" + chapterId,
-  rawLabel: "Prologue",
+  rawLabel: "Unnumbered source entry",
   rawNumber: null,
   title: "Prologue",
   language: "pt",
@@ -98,7 +98,7 @@ assert.equal(spanish.items[0].language, "es");
 
 const nativeRow = {
   providerChapterId: "mangadot:uploads:8001",
-  rawLabel: "Special",
+  rawLabel: "Unnumbered source entry",
   rawNumber: null,
   title: "Special",
   language: "en",
