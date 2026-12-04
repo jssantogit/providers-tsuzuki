@@ -210,7 +210,7 @@ const offset = offsetFromCursor(input?.cursor, language, "chapters", mangaId);
     )
     dex_path.write_text(dex, encoding="utf-8")
 
-    bridge_path = destination / "future-native-chapter-bridge.mjs"
+    bridge_path = destination / "modules/sources/mangadot/future-native-bridge.js"
     bridge = bridge_path.read_text(encoding="utf-8")
     bridge = replace_once(
         bridge,
