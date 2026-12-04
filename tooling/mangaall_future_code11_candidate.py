@@ -2,9 +2,10 @@
 """Build a future MangaALL code11 candidate ONLY in memory for offline tests.
 
 No CLI flag writes a .tsz, changes providers/, updates dist/, signs or publishes.
-The original production three-source router and all source modules are copied
-byte-for-byte, except the top-level MangaDot import is retargeted to a tiny
-future-only wrapper that calls the manifest-gated native snapshot service.
+The code10 source tree remains untouched and hash-pinned. The in-memory code11
+candidate retains all three sources, adds MangaDex PT/ES facets with scoped
+cursors, preserves unnumbered observations, and routes MangaDot chapter pages
+through the manifest-gated native snapshot service.
 """
 import hashlib
 import io
@@ -315,6 +316,7 @@ if __name__ == "__main__":
     blob = unsigned_candidate_zip(repo_root)
     print(
         "MANGAALL_FUTURE_CODE11|memory_only=TRUE|unsigned=TRUE|"
-        "three_source_router=UNCHANGED|code10=PINNED|"
+        "three_source_router=RETAINED|mangadex_facets=EN_PTBR_PT_ES|"
+        "unnumbered=OBSERVED|code10=PINNED|"
         "sha256=" + hashlib.sha256(blob).hexdigest()
     )
