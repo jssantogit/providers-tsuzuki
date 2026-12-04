@@ -15,7 +15,7 @@ const dexId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const nonce = "0123456789abcdef";
 const chapters = Array.from({ length: chapterCount }, (_, i) => ({
   providerChapterId: "mangadot:uploads:" + (13100001 + i),
-  rawLabel: i === 100 ? "Prologue" : "Ch. " + (i + 1),
+  rawLabel: i === 100 ? "Unnumbered source entry" : "Ch. " + (i + 1),
   rawNumber: i === 100 ? null : i + 1,
   title: i === 100 ? "Prologue" : null,
   language: "en",
@@ -115,7 +115,8 @@ assert.deepEqual(seen, chapters.map(x => x.providerChapterId));
 const unnumbered = observedRows.find((row) => row.providerChapterId === chapters[100].providerChapterId);
 assert.ok(unnumbered, "native snapshot must preserve unnumbered source rows");
 assert.equal(unnumbered.rawNumber, null);
-assert.equal(unnumbered.rawLabel, "Prologue");
+assert.equal(unnumbered.rawLabel, "Unnumbered source entry");
+assert.equal(unnumbered.title, "Prologue");
 assert.equal(observedRows.filter((row) => row.rawNumber === null).length, 1);
 assert.equal(nativeStart, 1);
 assert.equal(nativeNext, pages - 1);
