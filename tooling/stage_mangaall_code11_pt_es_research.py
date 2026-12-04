@@ -202,7 +202,7 @@ const offset = offsetFromCursor(input?.cursor, language, "chapters", mangaId);
     const title = text(attrs.title, 4096) || null;
     const rawLabel = rawChapter
       ? "Ch. " + rawChapter + (title ? " - " + title.slice(0, 4000) : "")
-      : title || "Unnumbered source entry";
+      : "Unnumbered source entry";
     items.push({
       providerChapterId: SOURCE + ":" + item.id.toLowerCase(),
       rawLabel,
