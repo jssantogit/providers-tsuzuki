@@ -33,7 +33,12 @@ class FutureCode11SourceStagingTest(unittest.TestCase):
             self.assertEqual(z.testzip(), None)
             self.assertEqual(len(z.namelist()), len(original) + 2)
             for name, content in original.items():
-                if name in ("manifest.json", "main.js"):
+                if name in (
+                    "manifest.json",
+                    "main.js",
+                    "modules/router.js",
+                    "modules/sources/mangadex/modules/mangadex.js",
+                ):
                     continue
                 self.assertEqual(z.read(name), content, "unrelated original source changed: " + name)
             js = z.read("main.js")
@@ -45,7 +50,13 @@ class FutureCode11SourceStagingTest(unittest.TestCase):
             self.assertIn(
                 b'import mangaFire from "./modules/sources/mangafire/main.js";', js
             )
-            self.assertEqual(z.read("modules/router.js"), original["modules/router.js"])
+            router = z.read("modules/router.js").decode("utf-8")
+            self.assertIn('mangadex: new Set(["en", "pt-br", "pt", "es"])', router)
+            self.assertIn("state?.v !== 3 || state.facet !== language", router)
+            dex = z.read("modules/sources/mangadex/modules/mangadex.js").decode("utf-8")
+            self.assertIn('const LANGUAGES = new Set(["en", "pt-br", "pt", "es"])', dex)
+            self.assertIn("coverageObservedCount: observedCount", dex)
+            self.assertIn('"Unnumbered source entry"', dex)
             self.assertEqual(
                 z.read("modules/sources/mangadot/modules/mangadot.js"),
                 original["modules/sources/mangadot/modules/mangadot.js"],
@@ -62,16 +73,16 @@ class FutureCode11SourceStagingTest(unittest.TestCase):
             self.assertNotIn("publication", manifest)
             self.assertEqual(manifest["permissions"]["mangaAllChapterSnapshot"], {"enabled": True})
             self.assertEqual(manifest["permissions"]["storage"], {"enabled": False})
+            self.assertEqual(manifest["contentLanguages"], ["en", "pt-br", "pt", "es"])
             self.assertFalse(manifest["permissions"]["network"]["localNetwork"])
             self.assertIn("https://mangadot.net", manifest["permissions"]["network"]["origins"])
             self.assertEqual(
                 [x["id"] for x in manifest["capabilities"]],
                 ["reading.lookup", "reading.chapters", "reading.pages"],
             )
-            self.assertEqual(
-                zipf.read("modules/sources/mangadot/future-native-bridge.js"),
-                (ROOT / "tooling/mangaall_future_native_chapter_bridge.mjs").read_bytes(),
-            )
+            bridge = zipf.read("modules/sources/mangadot/future-native-bridge.js").decode("utf-8")
+            self.assertIn("row.rawNumber!==null", bridge)
+            self.assertNotIn("typeof row.rawNumber!=='number'||", bridge)
             self.assertEqual(len(set(zipf.namelist())), len(zipf.namelist()))
         digest = hashlib.sha256(self.zip_bytes).hexdigest()
         print("MANGAALL_FUTURE_CODE11|IN_MEMORY_ZIP_SHA256=" + digest +
