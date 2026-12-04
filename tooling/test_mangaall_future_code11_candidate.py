@@ -81,8 +81,7 @@ class FutureCode11SourceStagingTest(unittest.TestCase):
                 ["reading.lookup", "reading.chapters", "reading.pages"],
             )
             bridge = zipf.read("modules/sources/mangadot/future-native-bridge.js").decode("utf-8")
-            self.assertIn("row.rawNumber!==null", bridge)
-            self.assertNotIn("typeof row.rawNumber!=='number'||", bridge)
+            self.assertIn("(row.rawNumber!==null&&(typeof row.rawNumber!=='number'||", bridge)
             self.assertEqual(len(set(zipf.namelist())), len(zipf.namelist()))
         digest = hashlib.sha256(self.zip_bytes).hexdigest()
         print("MANGAALL_FUTURE_CODE11|IN_MEMORY_ZIP_SHA256=" + digest +
