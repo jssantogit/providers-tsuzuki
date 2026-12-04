@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 
 const root = path.resolve(process.argv[2]);
 const dexPath = path.join(root, "modules/sources/mangadex/modules/mangadex.js");
-const bridgePath = path.join(root, "future-native-chapter-bridge.mjs");
+const bridgePath = path.join(root, "modules/sources/mangadot/future-native-bridge.js");
 const dex = await import(pathToFileURL(dexPath).href);
 const bridge = await import(pathToFileURL(bridgePath).href);
 
