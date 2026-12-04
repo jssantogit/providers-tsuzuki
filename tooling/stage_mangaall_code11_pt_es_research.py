@@ -139,7 +139,89 @@ const offset = offsetFromCursor(input?.cursor, language, "chapters", mangaId);
         "const nextCursor = expectPage(response, offset, CHAPTER_PAGE_SIZE);",
         'const nextCursor = scopedCursor(expectPage(response, offset, CHAPTER_PAGE_SIZE), language, "chapters", mangaId);',
     )
+    dex = replace_once(
+        dex,
+        """      const numbers = [];
+      for (const chapter of page.data) {
+        if (chapter?.type !== "chapter" || !ID_PATTERN.test(chapter.id || "") ||
+            chapter.attributes?.translatedLanguage !== language ||
+            chapter.attributes.externalUrl != null ||
+            !Array.isArray(chapter.relationships) ||
+            !chapter.relationships.some((relationship) =>
+              relationship?.type === "manga" &&
+              typeof relationship.id === "string" &&
+              relationship.id.toLowerCase() === id)) continue;
+        const number = numericChapter(text(chapter.attributes.chapter, 32));
+        if (number == null || number < 0 || number * 1000 > 1000000000) continue;
+        numbers.push(Math.round(number * 1000));
+      }
+      if (numbers.length) {
+        return { ...evidence, coverageOutcome: "OBSERVED",
+          coverageObservedCount: numbers.length,
+          coverageMinMilli: Math.min(...numbers), coverageMaxMilli: Math.max(...numbers),
+          coverageHasMore: page.total > offset + page.data.length };
+      }""",
+        """      const numbers = [];
+      const seenChapterIds = new Set();
+      let observedCount = 0;
+      for (const chapter of page.data) {
+        if (chapter?.type !== "chapter" || !ID_PATTERN.test(chapter.id || "") ||
+            chapter.attributes?.translatedLanguage !== language ||
+            chapter.attributes.externalUrl != null ||
+            !Array.isArray(chapter.relationships) ||
+            !chapter.relationships.some((relationship) =>
+              relationship?.type === "manga" &&
+              typeof relationship.id === "string" &&
+              relationship.id.toLowerCase() === id) ||
+            seenChapterIds.has(chapter.id)) continue;
+        seenChapterIds.add(chapter.id);
+        observedCount++;
+        const number = numericChapter(text(chapter.attributes.chapter, 32));
+        if (number == null || number < 0 || number * 1000 > 1000000000) continue;
+        numbers.push(Math.round(number * 1000));
+      }
+      if (observedCount > 0) {
+        return { ...evidence, coverageOutcome: "OBSERVED",
+          coverageObservedCount: observedCount,
+          coverageMinMilli: numbers.length ? Math.min(...numbers) : null,
+          coverageMaxMilli: numbers.length ? Math.max(...numbers) : null,
+          coverageHasMore: page.total > offset + page.data.length };
+      }""",
+    )
+    dex = replace_once(
+        dex,
+        """    if (number === null || seen.has(item.id)) continue;
+    seen.add(item.id);
+    const title = text(attrs.title, 4096) || null;
+    items.push({
+      providerChapterId: SOURCE + ":" + item.id.toLowerCase(),
+      rawLabel: "Ch. " + rawChapter + (title ? " - " + title.slice(0, 4000) : ""),
+      rawNumber: number,""",
+        """    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    const title = text(attrs.title, 4096) || null;
+    const rawLabel = rawChapter
+      ? "Ch. " + rawChapter + (title ? " - " + title.slice(0, 4000) : "")
+      : title || "Unnumbered source entry";
+    items.push({
+      providerChapterId: SOURCE + ":" + item.id.toLowerCase(),
+      rawLabel,
+      rawNumber: number,""",
+    )
     dex_path.write_text(dex, encoding="utf-8")
+
+    bridge_path = destination / "future-native-chapter-bridge.mjs"
+    bridge = bridge_path.read_text(encoding="utf-8")
+    bridge = replace_once(
+        bridge,
+        """       typeof row.rawLabel!=='string'||row.rawLabel.length>4096||
+       typeof row.rawNumber!=='number'||!Number.isFinite(row.rawNumber)||
+       row.rawNumber<0||""",
+        """       typeof row.rawLabel!=='string'||row.rawLabel.length===0||row.rawLabel.length>4096||
+       (row.rawNumber!==null&&(typeof row.rawNumber!=='number'||
+         !Number.isFinite(row.rawNumber)||row.rawNumber<0))||""",
+    )
+    bridge_path.write_text(bridge, encoding="utf-8")
 
     (destination / "package.json").write_text(
         '{"type":"module","private":true}\n', encoding="utf-8"
