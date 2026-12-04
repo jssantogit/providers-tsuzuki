@@ -136,7 +136,7 @@ function expectPage(data, offset, size) {""",
                 "facet cursor encoder",
             ),
             (
-                'const offset = offsetFromCursor(input?.cursor);\\n  const response = await getMangaDexJson("/manga",',
+                'const offset = offsetFromCursor(input?.cursor);\n  const response = await getMangaDexJson("/manga",',
                 """const language = input?.requestedLanguage;
   if (language != null && !LANGUAGES.has(language)) throw new Error("MangaAll unsupported language");
   const offset = offsetFromCursor(input?.cursor, language, "lookup");
@@ -149,7 +149,7 @@ function expectPage(data, offset, size) {""",
                 "facet-scoped MangaDex lookup continuation",
             ),
             (
-                'const offset = offsetFromCursor(input?.cursor);\\n  const response = await getMangaDexJson("/chapter",',
+                'const offset = offsetFromCursor(input?.cursor);\n  const response = await getMangaDexJson("/chapter",',
                 """const offset = offsetFromCursor(input?.cursor, language, "chapters", mangaId);
   const response = await getMangaDexJson("/chapter",""",
                 "facet-scoped MangaDex chapter cursor",
