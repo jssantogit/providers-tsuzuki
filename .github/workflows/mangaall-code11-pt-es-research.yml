@@ -11,6 +11,7 @@ on:
       - 'tooling/test_mangaall_future_code11_candidate.py'
       - 'tooling/test_mangaall_future_code11_real_router.mjs'
       - 'tooling/mangaall_future_native_chapter_bridge.mjs'
+      - 'tooling/test_mangaall_future_mangafire_transport.mjs'
 
 permissions:
   contents: read
@@ -40,4 +41,5 @@ jobs:
           node tooling/test_mangaall_dex_pt_es_research.mjs "$dir/fixture"
           node tooling/test_mangaall_unnumbered_observations.mjs "$dir/fixture"
           node tooling/test_mangaall_future_code11_real_router.mjs "$dir/fixture"
+          node tooling/test_mangaall_future_mangafire_transport.mjs "$dir/fixture"
           git diff --exit-code -- providers dist

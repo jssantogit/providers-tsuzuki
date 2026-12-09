@@ -38,6 +38,9 @@ class FutureCode11SourceStagingTest(unittest.TestCase):
                     "main.js",
                     "modules/router.js",
                     "modules/sources/mangadex/modules/mangadex.js",
+                    "modules/sources/mangafire/modules/api.js",
+                    "modules/sources/mangafire/main.js",
+                    "modules/v2-candidate.js",
                 ):
                     continue
                 self.assertEqual(z.read(name), content, "unrelated original source changed: " + name)
@@ -75,6 +78,7 @@ class FutureCode11SourceStagingTest(unittest.TestCase):
             self.assertEqual(manifest["permissions"]["storage"], {"enabled": False})
             self.assertEqual(manifest["contentLanguages"], ["en", "pt-br", "pt", "es"])
             self.assertFalse(manifest["permissions"]["network"]["localNetwork"])
+            self.assertEqual(manifest["permissions"]["browser"]["origins"], [])
             self.assertIn("https://mangadot.net", manifest["permissions"]["network"]["origins"])
             self.assertEqual(
                 [x["id"] for x in manifest["capabilities"]],
