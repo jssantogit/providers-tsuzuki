@@ -32,7 +32,12 @@ with zipfile.ZipFile(expected) as ref, zipfile.ZipFile(output) as actual:
     assert actual.testzip() is None
     assert set(ref.namelist()) == set(actual.namelist())
     for name in ref.namelist():
-        assert ref.read(name) == actual.read(name), "Source promotion drift: " + name
+        if name == "manifest.json":
+            previous = json.loads(ref.read(name))
+            previous["version"]["name"] = "0.6.0"
+            assert json.loads(actual.read(name)) == previous, "Unexpected manifest delta"
+        else:
+            assert ref.read(name) == actual.read(name), "Source promotion drift: " + name
 for folder in ("dist", "repository"):
     for path in (reference / folder).rglob("*"):
         if path.is_file():

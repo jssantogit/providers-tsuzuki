@@ -271,17 +271,5 @@ jobs:
           node tooling/test_direct_p2p.mjs
           node tooling/test_repository_enrollment.mjs
           python3 -m unittest discover -s tooling -p 'test_prepare_publication.py' -v
-      - name: Assert code11 cannot be published by existing gate
-        run: |
-          python3 - <<'PY'
-          import pathlib, sys
-          sys.path.insert(0, 'tooling')
-          from mangaall_publication_gate import check_mangaall_publication
-          for event in ('push', 'pull_request', 'workflow_dispatch'):
-              try:
-                  check_mangaall_publication(pathlib.Path.cwd(), event=event)
-              except ValueError as e:
-                  assert 'Code11+' in str(e), str(e)
-              else:
-                  raise AssertionError('Code11 must be denied by the old publication gate')
-          PY
+      - name: Code11 publication authorization and unsigned sequence37 rehearsal
+        run: python3 -m unittest discover -s tooling -p 'test_mangaall_code11_publication_gate.py' -v

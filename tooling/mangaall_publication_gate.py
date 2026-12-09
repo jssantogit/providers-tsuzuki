@@ -10,16 +10,24 @@ import pathlib
 
 from mangaall_code9_publication_gate import check_code9_publication
 from mangaall_code10_publication_gate import check_code10_publication
+from mangaall_code11_publication_gate import check_code11_publication
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-def check_mangaall_publication(root, *, event, code9_approval="", code10_approval="", code10_sha=""):
+def check_mangaall_publication(root, *, event, code9_approval="", code10_approval="", code10_sha="",
+                              code11_approval="", code11_sha=""):
     root = pathlib.Path(root)
     manifest = json.loads((root / "providers/mangaall/manifest.json").read_text(encoding="utf-8"))
     code = manifest.get("version", {}).get("code")
     if type(code) is not int:
         raise ValueError("MangaAll publication gate requires integer version code")
+    if code == 11:
+        if code9_approval or code10_approval or code10_sha:
+            raise ValueError("Earlier generation approval cannot authorize code11")
+        return check_code11_publication(root, event, code11_approval, code11_sha)
+    if code11_approval or code11_sha:
+        raise ValueError("Code11 authorization cannot apply to other versions")
     if code == 10:
         if code9_approval:
             raise ValueError("Historical code9 authorization is invalid for code10")
@@ -37,5 +45,7 @@ if __name__ == "__main__":
         code9_approval=os.environ.get("MANGAALL_CODE9_AUTHORIZATION", ""),
         code10_approval=os.environ.get("MANGAALL_CODE10_AUTHORIZATION", ""),
         code10_sha=os.environ.get("MANGAALL_CODE10_APPROVED_SHA256", ""),
+        code11_approval=os.environ.get("MANGAALL_CODE11_AUTHORIZATION", ""),
+        code11_sha=os.environ.get("MANGAALL_CODE11_APPROVED_SHA256", ""),
     )
     print("MANGAALL_PRE_SIGNATURE_RELEASE_GATE|outcome=" + state)
