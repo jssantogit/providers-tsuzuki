@@ -1,4 +1,4 @@
-name: MangaALL code10 release candidate review (unsigned)
+name: MangaALL code10 historical release review (unsigned)
 
 on:
   pull_request:
@@ -20,10 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout exact reviewed PR head
+      - name: Checkout immutable reviewed pre-publication code10 source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: 4f755fc669e1dc8b81fa80df02ad3df8c9aa8a28
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -58,7 +58,7 @@ jobs:
           {
             echo "## MangaALL 0.5.5/code10 — UNSIGNED release candidate"
             echo ""
-            echo "- **Source PR head:** \`${{ github.event.pull_request.head.sha }}\`"
+            echo "- **Historical source:** \`4f755fc669e1dc8b81fa80df02ad3df8c9aa8a28\`"
             echo "- **Candidate TSZ SHA-256:** \`${{ steps.candidate.outputs.sha256 }}\`"
             echo "- **Release artifact authorization:** PINNED in approved-artifact.json; check actual review metadata" 
             echo "- **Signing approval or execution by this workflow:** NONE (read-only)"
@@ -66,6 +66,6 @@ jobs:
             echo "- **P-256 signature:** NOT CREATED"
             echo "- **Public signed index:** UNCHANGED (sequence 35/code9)"
             echo ""
-            echo "The attached CI artifact is for independent inspection only."
+            echo "The attached CI artifact is a historical code10 regression reference, not the current PR package."
             echo "It must not be installed or published as a signed release."
           } >> "${GITHUB_STEP_SUMMARY}"
