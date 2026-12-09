@@ -37,7 +37,7 @@ function utf8ByteLength(value) {
 const MAX_SOURCE_CURSOR_LENGTH = 64;
 const FIRE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SOURCE_LANGUAGES = Object.freeze({
-  mangadex: new Set(["en", "pt-br"]),
+  mangadex: new Set(["en", "pt-br", "pt", "es"]),
   mangadot: new Set(["en", "pt-br"]),
   mangafire: new Set(["en"]),
 });
@@ -242,7 +242,17 @@ export function createMangaAllReading(adapters) {
       }
       const deferred = input?.diagnosticsVersion === 2
         ? null : deferredLookupState(input?.cursor, language);
-      const allPending = deferred ? deferred.pending : lookupState(input?.cursor);
+      const newFacet = language === "pt" || language === "es";
+      let scopedCursor = input?.cursor;
+      if (!deferred && scopedCursor != null && newFacet) {
+        let state;
+        try { state = JSON.parse(scopedCursor); } catch { invalidCursor(); }
+        if (typeof scopedCursor !== "string" || scopedCursor.length > MAX_CURSOR_LENGTH ||
+            state?.v !== 3 || state.facet !== language ||
+            Object.keys(state).length !== 3 || !Object.hasOwn(state, "remaining")) invalidCursor();
+        scopedCursor = JSON.stringify({ v: 1, remaining: state.remaining });
+      }
+      const allPending = deferred ? deferred.pending : lookupState(scopedCursor);
       if (deferred && !allPending.length) return deferred.failure;
       // Source cursors are not exchangeable between language facets. Never
       // resume an English-only HID inside a Portuguese lookup; nor call a
@@ -296,7 +306,9 @@ export function createMangaAllReading(adapters) {
       // searched empty source. Keep healthy candidates from earlier pages in
       // the Host's partial salvage path by returning an existing typed failure
       // envelope instead of a completed null cursor. No third upstream retry.
-      const exhausted = replies.filter((reply) => reply.failure && reply.retried);
+      const terminalMangaFire = (reply) => reply.source === "mangafire" &&
+        (reply.error.code === "CHALLENGE_BLOCKED" || [401, 403, 404, 429].includes(reply.error.status));
+      const exhausted = replies.filter((reply) => reply.failure && (reply.retried || terminalMangaFire(reply)));
       // The published code9 V1 contract returns only a closed failure here,
       // discarding other sources' successful continuation candidates. A new
       // *unpublished* code10 V1 page can instead send those valid candidates
@@ -353,7 +365,7 @@ export function createMangaAllReading(adapters) {
           remaining[page.source] = page.nextCursor;
         }
       }
-      for (const failure of replies.filter((reply) => reply.failure && !reply.retried)) {
+      for (const failure of replies.filter((reply) => reply.failure && !reply.retried && !terminalMangaFire(reply))) {
         // Keep a failed source for one bounded retry. Do not invent "no
         // candidates" for a healthy source after another site went offline.
         remaining[failure.source] = { c: failure.cursor, r: 1 };
@@ -367,7 +379,7 @@ export function createMangaAllReading(adapters) {
           },
         })
         : Object.keys(remaining).length
-          ? JSON.stringify({ v: 1, remaining }) : null;
+          ? JSON.stringify(newFacet ? { v: 3, facet: language, remaining } : { v: 1, remaining }) : null;
       if (nextCursor && nextCursor.length > MAX_CURSOR_LENGTH) invalidCursor();
       return { items, nextCursor };
     },

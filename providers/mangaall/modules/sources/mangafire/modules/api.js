@@ -31,12 +31,10 @@ function parseJsonBody(body) {
   return value;
 }
 
-async function browserJson(url) {
-  if (!globalThis.tsuzuki?.browser?.readText) {
-    throw new Error("MangaFire challenge requires the Browser Host Service");
-  }
-  const body = await globalThis.tsuzuki.browser.readText(url, "body");
-  return parseJsonBody(body.trim());
+// Future candidate: direct HTTP only, no Browser Host fallback on denial.
+export function isTerminalMangaFireFailure(error) {
+  return error?.challengeRequired === true ||
+    [401, 403, 404, 429].includes(error?.httpStatus);
 }
 
 export async function apiJson(path, params = {}) {
@@ -46,43 +44,33 @@ export async function apiJson(path, params = {}) {
     url,
     JSON.stringify({ Accept: "application/json" }),
   );
-  const response = JSON.parse(responseJson);
-
-  if (response.statusCode >= 200 && response.statusCode < 300) {
-    try {
-      return parseJsonBody(response.body);
-    } catch (error) {
-      const htmlChallenge = typeof response.body === "string" &&
-        /^\s*(?:<!doctype\s+html|<html(?:\s|>))/i.test(response.body);
-      if (!error.challengeRequired && !htmlChallenge) throw error;
-      try {
-        return await browserJson(url);
-      } catch {
-        // HTML or JSON challenge was observed in a successful HTTP wrapper.
-        // The fallback did not clear it; do not report an ordinary empty
-        // source result or leak Browser Host error text across the boundary.
-        const challenge = new Error("MangaFire challenge required");
-        challenge.challengeRequired = true;
-        challenge.httpStatus = response.statusCode;
-        throw challenge;
-      }
-    }
+  let response;
+  try { response = JSON.parse(responseJson); }
+  catch { throw new SyntaxError("MangaFire invalid HTTP response"); }
+  const status = response?.statusCode;
+  if (!Number.isInteger(status) || status < 100 || status > 599) {
+    throw new SyntaxError("MangaFire invalid HTTP status");
   }
-
-  if (response.statusCode === 403) {
-    try {
-      return await browserJson(url);
-    } catch {
-      // The source explicitly returned 403. Preserve only that status and a
-      // closed challenge cause; do not leak Browser Host text, URLs or cookies.
-      const challenge = new Error("MangaFire challenge required");
-      challenge.challengeRequired = true;
-      challenge.httpStatus = 403;
-      throw challenge;
-    }
+  if (status < 200 || status >= 300) {
+    const error = new Error("MangaFire API request failed with HTTP " + status);
+    error.httpStatus = status;
+    if (status === 403) error.challengeRequired = true;
+    throw error;
   }
-
-  throw new Error(`MangaFire API request failed with HTTP ${response.statusCode}`);
+  if (typeof response.body !== "string" || response.body.length > 1024 * 1024) {
+    throw new SyntaxError("MangaFire invalid response size");
+  }
+  try { return parseJsonBody(response.body); }
+  catch (error) {
+    if (error?.challengeRequired === true ||
+        /^\s*(?:<!doctype\s+html|<html(?:\s|>))/i.test(response.body)) {
+      const blocked = new Error("MangaFire challenge required");
+      blocked.challengeRequired = true;
+      blocked.httpStatus = status;
+      throw blocked;
+    }
+    throw new SyntaxError("MangaFire invalid JSON");
+  }
 }
 
 export async function searchTitles(title) {

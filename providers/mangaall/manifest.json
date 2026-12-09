@@ -3,10 +3,10 @@
   "id": "app.tsuzuki.mangaall",
   "name": "MangaAll",
   "version": {
-    "name": "0.5.5",
-    "code": 10
+    "name": "0.6.0-unsigned-research",
+    "code": 11
   },
-  "minHostApi": 1,
+  "minHostApi": 2,
   "entrypoint": "main.js",
   "capabilities": [
     {
@@ -45,20 +45,22 @@
       "localNetwork": false
     },
     "browser": {
-      "origins": [
-        "https://mangafire.to",
-        "https://*.mangafire.to"
-      ]
+      "origins": []
     },
     "storage": {
       "enabled": false
     },
-    "secrets": []
+    "secrets": [],
+    "mangaAllChapterSnapshot": {
+      "enabled": true
+    }
   },
   "contentLanguages": [
     "en",
-    "pt-br"
+    "pt-br",
+    "pt",
+    "es"
   ],
   "settings": [],
-  "publication": "release"
+  "publication": "development"
 }
