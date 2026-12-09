@@ -8,26 +8,34 @@ permissions:
   contents: read
 
 jobs:
-  conformance:
+  historical-code10-conformance:
+    name: Historical code10 conformance (immutable baseline)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: historical-code10
     env:
       MANGAALL_CODE8_ORIGINAL_ROOT: original-code8
       MANGAALL_CODE9_ORIGINAL_ROOT: original-code9
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 9f2508f9c48cf307b52b6f9481d8e9ff16a264c5
+          path: historical-code10
+          persist-credentials: false
       - name: Checkout immutable P-256 signed code8 historical snapshot
         uses: actions/checkout@v4
         with:
           repository: jssantogit/providers-tsuzuki
           ref: 99f3565a1e1edc0d8ed249b7597006c897f02636
-          path: original-code8
+          path: historical-code10/original-code8
           persist-credentials: false
       - name: Checkout immutable P-256 signed code9 sequence35 historical snapshot
         uses: actions/checkout@v4
         with:
           repository: jssantogit/providers-tsuzuki
           ref: cf93354bbc3290596f9664a222a8d6da5adeeef0
-          path: original-code9
+          path: historical-code10/original-code9
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -161,7 +169,7 @@ jobs:
       - name: Signed publication planner regression tests
         run: python3 -m unittest discover -s tooling -p 'test_prepare_publication.py' -v
       - name: Verify signed publication
-        if: ${{ hashFiles('dist/index.json', 'repository/public-key.pem') != '' }}
+        if: ${{ hashFiles('historical-code10/dist/index.json', 'historical-code10/repository/public-key.pem') != '' }}
         run: node tooling/verify_index.mjs
 
       # The first official MangaAll code9 was signed through the operator's
@@ -214,3 +222,56 @@ jobs:
           assert manga['versionCode'] == manifest['version']['code']
           print('signed publication dry-run: expected sequence', config['sequence'], 'MangaFire code', manga['versionCode'])
           PY
+
+  conformance:
+    name: Code11 production-source conformance (unsigned)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify unchanged package entries, explicit recovered deltas and signed code10
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/reference"
+          git archive 9f2508f9c48cf307b52b6f9481d8e9ff16a264c5 | tar -x -C "$RUNNER_TEMP/reference"
+          python3 tooling/test_mangaall_code11_consolidated.py "$RUNNER_TEMP/reference" "$RUNNER_TEMP/code11.tsz"
+          node tooling/verify_index.mjs
+      - name: Run real package through source contracts
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/code11-extracted"
+          python3 -m zipfile -e "$RUNNER_TEMP/code11.tsz" "$dir"
+          printf '{"type":"module"}\n' > "$dir/package.json"
+          node tooling/test_mangaall_dex_pt_es_research.mjs "$dir"
+          node tooling/test_mangaall_unnumbered_observations.mjs "$dir"
+          node tooling/test_mangaall_future_code11_real_router.mjs "$dir"
+          node tooling/test_mangaall_future_mangafire_transport.mjs "$dir"
+          node tooling/test_mangaall_recovered_source_contract.mjs "$dir"
+      - name: Current repository and unchanged-provider regressions
+        run: |
+          python3 tooling/check_repository.py
+          node tooling/test_mangafire.mjs
+          node tooling/test_mangaall.mjs
+          node tooling/test_mangaall_three_sources.mjs
+          node tooling/test_mangaall_reading.mjs
+          node tooling/test_mangaall_image_origin_contract.mjs
+          node tooling/test_nyaa.mjs
+          node tooling/test_nyaa_item_acceptance.mjs
+          node tooling/test_nyaa_runtime_budget.mjs
+          node tooling/test_nyaa_slow_primary_fallback.mjs
+          node tooling/test_nyaa_detail_enrichment_pagination.mjs
+          node tooling/test_direct_p2p.mjs
+          node tooling/test_repository_enrollment.mjs
+          python3 -m unittest discover -s tooling -p 'test_prepare_publication.py' -v
+      - name: Code11 publication authorization and unsigned sequence37 rehearsal
+        run: |
+          MANGAALL_CODE11_SEQUENCE36_ROOT="$RUNNER_TEMP/reference" python3 -m unittest discover -s tooling -p 'test_mangaall_code11_publication_gate.py' -v

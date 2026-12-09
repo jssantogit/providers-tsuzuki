@@ -1,0 +1,45 @@
+name: MangaALL future code11 + PT/ES combined offline research
+on:
+  push:
+    branches: ['research/mangaall-dex-pt-es-facets-20261202']
+    paths:
+      - '.github/workflows/mangaall-code11-pt-es-research.yml'
+      - 'tooling/stage_mangaall_code11_pt_es_research.py'
+      - 'tooling/test_mangaall_dex_pt_es_research.mjs'
+      - 'tooling/test_mangaall_unnumbered_observations.mjs'
+      - 'tooling/mangaall_future_code11_candidate.py'
+      - 'tooling/test_mangaall_future_code11_candidate.py'
+      - 'tooling/test_mangaall_future_code11_real_router.mjs'
+      - 'tooling/mangaall_future_native_chapter_bridge.mjs'
+      - 'tooling/test_mangaall_future_mangafire_transport.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  combined-offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Validate future code11 candidate and native chapter bridge
+        run: python3 -m unittest discover -s tooling -p 'test_mangaall_future_code11_candidate.py' -v
+      - name: Stage combined code11 PT/ES fixture and exercise source routers
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          python3 tooling/stage_mangaall_code11_pt_es_research.py "$dir/fixture"
+          node tooling/test_mangaall_dex_pt_es_research.mjs "$dir/fixture"
+          node tooling/test_mangaall_unnumbered_observations.mjs "$dir/fixture"
+          node tooling/test_mangaall_future_code11_real_router.mjs "$dir/fixture"
+          node tooling/test_mangaall_future_mangafire_transport.mjs "$dir/fixture"
+          git diff --exit-code -- providers dist

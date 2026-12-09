@@ -95,6 +95,21 @@ assert.ok(requests.some(r => r.host === "api.mangadex.org"));
 assert.ok(requests.some(r => r.host === "mangadot.net"));
 assert.ok(first.nextCursor, "MangaFire HTTP 403 cannot become a completed lookup");
 assert.equal(nativeStart, 0, "lookup must not call the chapter bridge");
+const fireRequests = requests.filter(r => r.host === "mangafire.to").length;
+assert.equal(fireRequests, 1);
+const terminal = await unified.reading.lookup({
+  titles: ["Bleach"], requestedLanguage: "en", cursor: first.nextCursor,
+});
+assert.equal(terminal.lookupFailureCode, "CHALLENGE_BLOCKED");
+assert.equal(terminal.lookupHttpStatus, 403);
+assert.equal(requests.filter(r => r.host === "mangafire.to").length, fireRequests);
+const readOnly = await unified.reading.lookup({
+  titles: ["Bleach"], requestedLanguage: "en", diagnosticsVersion: 2,
+});
+const fireState = readOnly.sourceStatuses.find(s => s.source === "mangafire");
+assert.equal(fireState.failure.retryable, false);
+assert.equal(readOnly.eligibleForCanonicalBinding, false);
+
 
 const seen = [];
 let cursor = null, pages = 0;

@@ -4,7 +4,7 @@
  * See assets/THIRD_PARTY_NOTICES.txt.
  */
 
-import { BASE_URL, chaptersForTitle, pagesForChapter, searchTitles, titleDetails } from "./modules/api.js";
+import { BASE_URL, chaptersForTitle, pagesForChapter, searchTitles, titleDetails, isTerminalMangaFireFailure } from "./modules/api.js";
 import { lookupTitleMatches } from "../../router.js";
 
 const LANGUAGE = "en";
@@ -98,6 +98,7 @@ async function verifiedLookupAliases(item, requestedTitle, remainingDetails, for
       authors: cleanText(record.hid) === hid ? sourceAttestedAuthors(record) : [],
     };
   } catch (error) {
+    if (isTerminalMangaFireFailure(error)) throw error;
     // A failing optional detail lookup cannot create a false work binding.
     // Only closed reasons and a verified HTTP status are allowed to cross the
     // Provider boundary. Never return upstream error messages or response bodies.
@@ -267,6 +268,7 @@ async function sourceCoveragePreview(externalWorkId) {
       }),
     };
   } catch (error) {
+    if (isTerminalMangaFireFailure(error)) throw error;
     // The chapter API may fail or challenge; never treat that as zero chapters,
     // and never emit an upstream URL, response body or exception message.
     const status = Number(error?.httpStatus);
@@ -410,9 +412,9 @@ async function lookupUnchecked(input) {
         ["VERIFIED_WITH_ALIASES", "VERIFIED_NO_ALIASES"].includes(contenders[0].detailOutcome) &&
         Array.isArray(contenders[0].authors) && contenders[0].authors.length > 0;
       if (contenders.length > 1 || singleTrustedEnglish) {
-        await Promise.all(contenders.slice(0, MAX_COVERAGE_PROBES).map(async (item) => {
+        for (const item of contenders.slice(0, MAX_COVERAGE_PROBES)) {
           Object.assign(item, await sourceCoveragePreview(item.externalWorkId));
-        }));
+        }
       }
     }
 

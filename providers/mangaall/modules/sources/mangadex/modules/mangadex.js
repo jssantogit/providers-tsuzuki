@@ -2,27 +2,39 @@ import { getMangaDexJson, MANGAALL_USER_AGENT } from "./http.js";
 
 const SOURCE = "mangadex";
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const LANGUAGES = new Set(["en", "pt-br"]);
+const LANGUAGES = new Set(["en", "pt-br", "pt", "es"]);
 // Host-mediated Provider HTTP text reads are capped at 192 KiB, independently
 // of MangaDex's 100-row endpoint limit and this adapter's 1 MiB JSON guard.
 // A54 0.5.0 returned HTTP 200 + RESPONSE_LIMIT on 50-row manga searches.
 // Bound search at 25 rows; never expand the global Host limit, and preserve
 // cursor pagination rather than treating an oversized page as empty.
 const SEARCH_PAGE_SIZE = 25;
-const CHAPTER_PAGE_SIZE = 100;
+const CHAPTER_PAGE_SIZE = 50;
 const MAX_OFFSET = 9900;
 
 function text(value, limit = 1024) {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
 
-function offsetFromCursor(cursor) {
+function isNewFacet(language) { return language === "pt" || language === "es"; }
+
+function offsetFromCursor(cursor, language, lane, scope = "") {
   if (cursor === undefined || cursor === null) return 0;
-  const value = String(cursor);
+  let value = String(cursor);
+  if (isNewFacet(language)) {
+    const prefix = lane + ":" + language + ":" + (scope ? scope + ":" : "");
+    if (!value.startsWith(prefix)) throw new Error("MangaAll invalid cursor");
+    value = value.slice(prefix.length);
+  }
   if (!/^(0|[1-9][0-9]{0,3})$/.test(value)) throw new Error("MangaAll invalid cursor");
   const offset = Number(value);
   if (offset > MAX_OFFSET) throw new Error("MangaAll invalid cursor");
   return offset;
+}
+
+function scopedCursor(cursor, language, lane, scope = "") {
+  return cursor != null && isNewFacet(language)
+    ? lane + ":" + language + ":" + (scope ? scope + ":" : "") + cursor : cursor;
 }
 
 function expectPage(data, offset, size) {
@@ -100,7 +112,7 @@ async function verifiedWorkEvidence(item, language, includeCoverage) {
   const id = item.externalWorkId.slice(SOURCE.length + 1);
   let details;
   try {
-    details = await getMangaDexJson("/manga/" + id, [["includes[]", "author"]]);
+    details = await getMangaDexJson("/manga/" + id, [["includes[]", "author"], ["includes[]", "artist"]]);
   } catch {
     return { detailOutcome: "DETAIL_FAILED" };
   }
@@ -112,8 +124,9 @@ async function verifiedWorkEvidence(item, language, includeCoverage) {
           normalizedIdentity(old) === normalizedIdentity(name)))) {
     return { detailOutcome: "IDENTITY_MISMATCH" };
   }
+  if (!Array.isArray(record.relationships)) return { detailOutcome: "INVALID_RESPONSE" };
   const authors = [...new Set(record.relationships
-    .filter((rel) => rel?.type === "author" && ID_PATTERN.test(rel.id || ""))
+    .filter((rel) => (rel?.type === "author" || rel?.type === "artist") && ID_PATTERN.test(rel.id || ""))
     .map((rel) => text(rel.attributes?.name, 128)).filter(Boolean))].slice(0, 8);
   const evidence = {
     detailOutcome: names.aliases.length > 0 ? "VERIFIED_WITH_ALIASES" : "VERIFIED_NO_ALIASES",
@@ -143,23 +156,29 @@ async function verifiedWorkEvidence(item, language, includeCoverage) {
       }
       expectedTotal = page.total;
       const numbers = [];
+      const seenChapterIds = new Set();
+      let observedCount = 0;
       for (const chapter of page.data) {
         if (chapter?.type !== "chapter" || !ID_PATTERN.test(chapter.id || "") ||
             chapter.attributes?.translatedLanguage !== language ||
-            chapter.attributes.externalUrl != null ||
+            externallyDelivered(chapter.attributes) ||
             !Array.isArray(chapter.relationships) ||
             !chapter.relationships.some((relationship) =>
               relationship?.type === "manga" &&
               typeof relationship.id === "string" &&
-              relationship.id.toLowerCase() === id)) continue;
+              relationship.id.toLowerCase() === id) ||
+            seenChapterIds.has(chapter.id)) continue;
+        seenChapterIds.add(chapter.id);
+        observedCount++;
         const number = numericChapter(text(chapter.attributes.chapter, 32));
         if (number == null || number < 0 || number * 1000 > 1000000000) continue;
         numbers.push(Math.round(number * 1000));
       }
-      if (numbers.length) {
+      if (observedCount > 0) {
         return { ...evidence, coverageOutcome: "OBSERVED",
-          coverageObservedCount: numbers.length,
-          coverageMinMilli: Math.min(...numbers), coverageMaxMilli: Math.max(...numbers),
+          coverageObservedCount: observedCount,
+          coverageMinMilli: numbers.length ? Math.min(...numbers) : null,
+          coverageMaxMilli: numbers.length ? Math.max(...numbers) : null,
           coverageHasMore: page.total > offset + page.data.length };
       }
       if (page.total === 0) {
@@ -181,11 +200,13 @@ export async function lookup(input) {
   if (!titles.length) throw new Error("MangaAll missing lookup title");
   const title = text(titles[0]);
   if (!title) throw new Error("MangaAll missing lookup title");
-  const offset = offsetFromCursor(input?.cursor);
+  const language = input?.requestedLanguage;
+  if (language != null && !LANGUAGES.has(language)) throw new Error("MangaAll unsupported language");
+  const offset = offsetFromCursor(input?.cursor, language, "lookup");
   const response = await getMangaDexJson("/manga", [
     ["title", title], ["limit", SEARCH_PAGE_SIZE], ["offset", offset],
   ]);
-  const nextCursor = expectPage(response, offset, SEARCH_PAGE_SIZE);
+  const nextCursor = scopedCursor(expectPage(response, offset, SEARCH_PAGE_SIZE), language, "lookup");
   const seen = new Set();
   const items = [];
   for (const item of response.data) {
@@ -221,6 +242,11 @@ export async function lookup(input) {
   return { items, nextCursor };
 }
 
+// External-only releases are not deliverable by the internal Reader.
+function externallyDelivered(attrs) {
+  const url = attrs?.externalUrl;
+  return url != null && (typeof url !== "string" || url.trim().length > 0);
+}
 function numericChapter(label) {
   if (!/^[0-9]{1,6}(?:\.[0-9]{1,3})?$/.test(label)) return null;
   const number = Number(label);
@@ -253,7 +279,7 @@ export async function chapters(input) {
   const mangaId = parseWorkId(binding.externalWorkId);
   const language = binding.facetId || "en";
   if (!LANGUAGES.has(language)) throw new Error("MangaAll unsupported language");
-  const offset = offsetFromCursor(input?.cursor);
+  const offset = offsetFromCursor(input?.cursor, language, "chapters", mangaId);
   const response = await getMangaDexJson("/chapter", [
     ["manga", mangaId],
     ["translatedLanguage[]", language],
@@ -264,7 +290,7 @@ export async function chapters(input) {
     ["limit", CHAPTER_PAGE_SIZE],
     ["offset", offset],
   ]);
-  const nextCursor = expectPage(response, offset, CHAPTER_PAGE_SIZE);
+  const nextCursor = scopedCursor(expectPage(response, offset, CHAPTER_PAGE_SIZE), language, "chapters", mangaId);
   const items = [];
   const seen = new Set();
   for (const item of response.data) {
@@ -286,14 +312,19 @@ export async function chapters(input) {
     if (attrs.translatedLanguage !== language) {
       throw new Error("MangaAll chapter language mismatch");
     }
+    const normalizedId = item.id.toLowerCase();
+    if (seen.has(normalizedId)) throw new Error("MangaAll duplicate chapter identity");
+    seen.add(normalizedId);
+    if (externallyDelivered(attrs)) continue;
     const rawChapter = text(attrs.chapter, 32);
     const number = numericChapter(rawChapter);
-    if (number === null || seen.has(item.id)) continue;
-    seen.add(item.id);
     const title = text(attrs.title, 4096) || null;
+    const rawLabel = rawChapter
+      ? "Ch. " + rawChapter + (title ? " - " + title.slice(0, 4000) : "")
+      : "Unnumbered source entry";
     items.push({
       providerChapterId: SOURCE + ":" + item.id.toLowerCase(),
-      rawLabel: "Ch. " + rawChapter + (title ? " - " + title.slice(0, 4000) : ""),
+      rawLabel,
       rawNumber: number,
       title,
       language,
@@ -340,7 +371,7 @@ export async function pages(input) {
   const externalUrl = entity.data?.attributes?.externalUrl;
   // External releases still contribute chapter evidence to ICE, but MangaDex
   // cannot deliver their pages through MangaDex@Home. Do not fabricate pages.
-  if (externalUrl != null && (typeof externalUrl !== "string" || externalUrl.trim())) {
+  if (externallyDelivered({ externalUrl })) {
     throw new Error("MangaAll external chapter");
   }
   pageFailureStage = "AT_HOME_REQUEST_FAILED";

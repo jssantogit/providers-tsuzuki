@@ -109,6 +109,8 @@ export function createMangaAllLookupV2Candidate(adapters) {
               lookupFailureCode: page.lookupFailureCode,
               lookupHttpStatus: page.lookupHttpStatus,
             });
+            if (source === "mangafire" && (observed.failure.code === "CHALLENGE_BLOCKED" ||
+                [401, 403, 404, 429].includes(observed.failure.httpStatus))) observed.failure.retryable = false;
             return page; // no mutation of original adapter response
           }
           if (!page || !Array.isArray(page.items) || page.items.length > 200) {
@@ -136,6 +138,8 @@ export function createMangaAllLookupV2Candidate(adapters) {
         } catch (error) {
           observed.status = "FAILED";
           observed.failure = classifiedFailure(error);
+          if (source === "mangafire" && (observed.failure.code === "CHALLENGE_BLOCKED" ||
+              [401, 403, 404, 429].includes(observed.failure.httpStatus))) observed.failure.retryable = false;
           throw error; // original router handles the same error
         }
       },
