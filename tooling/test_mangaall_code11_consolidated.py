@@ -30,17 +30,28 @@ subprocess.run(
 build(ROOT / "providers/mangaall", output)
 with zipfile.ZipFile(expected) as ref, zipfile.ZipFile(output) as actual:
     assert actual.testzip() is None
-    assert set(ref.namelist()) == set(actual.namelist())
+    # Explicitly enumerate recovered runtime changes. Every other entry,
+    # including the native bridge and MangaFire, remains byte-identical.
+    changed = {
+        "modules/sources/mangadot/modules/mangadot.js",
+        "modules/sources/mangadex/modules/mangadex.js",
+    }
+    added = {"modules/sources/mangadot/modules/creator-evidence.js"}
+    assert set(actual.namelist()) == set(ref.namelist()) | added
+    for name in changed:
+        assert ref.read(name) != actual.read(name), "Missing recovered runtime change: " + name
+    for name in added:
+        assert actual.read(name) == (ROOT / "providers/mangaall" / name).read_bytes()
     for name in ref.namelist():
         if name == "manifest.json":
             previous = json.loads(ref.read(name))
             previous["version"]["name"] = "0.6.0"
             assert json.loads(actual.read(name)) == previous, "Unexpected manifest delta"
-        else:
+        elif name not in changed:
             assert ref.read(name) == actual.read(name), "Source promotion drift: " + name
 for folder in ("dist", "repository"):
     for path in (reference / folder).rglob("*"):
         if path.is_file():
             assert (ROOT / path.relative_to(reference)).read_bytes() == path.read_bytes(), str(path)
-print("CODE11_PRODUCTION_SOURCE_PARITY=PASS")
+print("CODE11_UNCHANGED_SOURCE_PARITY=PASS|RECOVERED_DELTAS=2|ADDED_MODULES=1")
 print("UNSIGNED_CODE11_SHA256=" + hashlib.sha256(output.read_bytes()).hexdigest())

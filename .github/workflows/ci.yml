@@ -238,7 +238,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Verify current package matches frozen reviewed candidate and signed code10 is untouched
+      - name: Verify unchanged package entries, explicit recovered deltas and signed code10
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/reference"
@@ -255,6 +255,7 @@ jobs:
           node tooling/test_mangaall_unnumbered_observations.mjs "$dir"
           node tooling/test_mangaall_future_code11_real_router.mjs "$dir"
           node tooling/test_mangaall_future_mangafire_transport.mjs "$dir"
+          node tooling/test_mangaall_recovered_source_contract.mjs "$dir"
       - name: Current repository and unchanged-provider regressions
         run: |
           python3 tooling/check_repository.py

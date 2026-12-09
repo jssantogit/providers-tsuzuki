@@ -1,3 +1,4 @@
+import { enrichMangaDotLookupCandidates } from "./creator-evidence.js";
 import { makeClient, safeText, sourceId, chapterNumber, dateMillis, facetLang, trustedImageUrl, MANGAALL_USER_AGENT } from "./http.js";
 
 const source = "mangadot";
@@ -14,10 +15,9 @@ function pageNumber(cursor) {
   if (cursor === undefined || cursor === null) return 1;
   if (!/^[1-9][0-9]{0,2}$/.test(String(cursor))) throw new Error("MangaAll invalid cursor");
   const n = Number(cursor);
-  // An upstream search can report 32 broad pages without exact title hits.
-  // The unified Host has an eight-page ceiling. After three source pages,
-  // fail closed rather than claim complete/empty coverage or exhaust the Host.
-  if (n > 3) throw new Error("MangaAll bounded source search exhausted");
+  // Bound adapter continuation independently of the Host's per-call budget.
+  // The reported upstream total is not itself a request budget.
+  if (n > 32) throw new Error("MangaAll bounded source search exhausted");
   return n;
 }
 export async function lookup(input) {
@@ -39,9 +39,9 @@ export async function lookup(input) {
     : typeof cursor === "string" && cursor.length > 0;
   if (!Array.isArray(rows) || rows.length > 56 ||
       (current != null && (!Number.isInteger(current) || current !== page)) ||
-      (total != null && (!Number.isInteger(total) || total < 0 || total > 32)) ||
+      (total != null && (!Number.isInteger(total) || total < 0 || total > 4096)) ||
       (cursor != null && typeof cursor !== "string") ||
-      (hasNext && (rows.length === 0 || page >= 32))) {
+      (hasNext && rows.length === 0)) {
     throw new Error("MangaAll invalid API response");
   }
   const seen = new Set(), items = [];
@@ -54,6 +54,11 @@ export async function lookup(input) {
       externalWorkId: source + ":" + id,
       title, aliases: [], url: "https://mangadot.net/manga/" + id, language: null,
     });
+  }
+  if (input?.editorialEvidenceVersion === 1) {
+    // Read only this source's own public work-detail markup. Bibliographic
+    // crosswalk decisions remain in the application; no external lookup.
+    await enrichMangaDotLookupCandidates(items, title, globalThis.tsuzuki, false);
   }
   return { items, nextCursor: hasNext ? String(page + 1) : null };
 }
