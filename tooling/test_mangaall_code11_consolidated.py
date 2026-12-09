@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 reference, output = map(Path, sys.argv[1:])
 assert reference.resolve() != ROOT
 manifest = json.loads((ROOT / "providers/mangaall/manifest.json").read_text())
-assert manifest["publication"] == "development"
+assert manifest["publication"] in ("development", "release")
 assert manifest["version"]["code"] == 11
 assert manifest["minHostApi"] == 2
 assert manifest["permissions"]["browser"]["origins"] == []
@@ -49,9 +49,36 @@ with zipfile.ZipFile(expected) as ref, zipfile.ZipFile(output) as actual:
             assert json.loads(actual.read(name)) == previous, "Unexpected manifest delta"
         elif name not in changed:
             assert ref.read(name) == actual.read(name), "Source promotion drift: " + name
+digest = hashlib.sha256(output.read_bytes()).hexdigest()
+from mangaall_code11_publication_gate import PRIOR_SHA, REVIEW_FILE
+lock = ROOT / REVIEW_FILE
+if manifest["publication"] == "release":
+    assert json.loads(lock.read_text()) == {
+        "reviewStatus": "approved", "versionCode": 11, "versionName": "0.6.0",
+        "artifactSha256": digest, "priorSequence": 36, "priorCode10Sha256": PRIOR_SHA,
+    }
+else:
+    assert not lock.exists()
+# Before publication the signed repository remains byte-identical. After
+# publication only the signed index/config may advance; old archives remain
+# immutable, and verify_index.mjs separately authenticates the current index.
+payload = json.loads((ROOT / "dist/index.payload.json").read_text())
+sequence = payload["sequence"]
+if sequence != 36:
+    assert sequence >= 37 and manifest["publication"] == "release"
+    rows = [row for row in payload["providers"] if row["providerId"] == manifest["id"]]
+    assert len(rows) == 1
+    assert rows[0]["versionCode"] == 11 and rows[0]["sha256"] == digest
+    assert rows[0]["versionName"] == "0.6.0" and rows[0]["minHostApi"] == 2
+    assert (ROOT / "dist/providers/app.tsuzuki.mangaall-11.tsz").read_bytes() == output.read_bytes()
 for folder in ("dist", "repository"):
     for path in (reference / folder).rglob("*"):
         if path.is_file():
-            assert (ROOT / path.relative_to(reference)).read_bytes() == path.read_bytes(), str(path)
+            relative = path.relative_to(reference)
+            if sequence >= 37 and relative.as_posix() in (
+                "dist/index.json", "dist/index.payload.json", "repository/config.json"
+            ):
+                continue
+            assert (ROOT / relative).read_bytes() == path.read_bytes(), str(path)
 print("CODE11_UNCHANGED_SOURCE_PARITY=PASS|RECOVERED_DELTAS=2|ADDED_MODULES=1")
-print("UNSIGNED_CODE11_SHA256=" + hashlib.sha256(output.read_bytes()).hexdigest())
+print("UNSIGNED_CODE11_SHA256=" + digest)

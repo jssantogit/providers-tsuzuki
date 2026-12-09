@@ -273,4 +273,5 @@ jobs:
           node tooling/test_repository_enrollment.mjs
           python3 -m unittest discover -s tooling -p 'test_prepare_publication.py' -v
       - name: Code11 publication authorization and unsigned sequence37 rehearsal
-        run: python3 -m unittest discover -s tooling -p 'test_mangaall_code11_publication_gate.py' -v
+        run: |
+          MANGAALL_CODE11_SEQUENCE36_ROOT="$RUNNER_TEMP/reference" python3 -m unittest discover -s tooling -p 'test_mangaall_code11_publication_gate.py' -v

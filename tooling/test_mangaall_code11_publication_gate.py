@@ -1,6 +1,7 @@
 """Offline release rehearsal with authentic sequence36; never sign or publish."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,8 +21,17 @@ class Code11Gate(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="code11-unsigned-")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        for folder in ("providers", "repository", "dist"):
-            shutil.copytree(ROOT / folder, self.root / folder)
+        # Keep the authentic sequence36 fixture after the actual publication.
+        reference = Path(os.environ.get("MANGAALL_CODE11_SEQUENCE36_ROOT", ROOT))
+        shutil.copytree(ROOT / "providers", self.root / "providers")
+        for folder in ("repository", "dist"):
+            shutil.copytree(reference / folder, self.root / folder)
+        # Every rehearsal starts explicitly unpublished; the actual release
+        # lock is verified separately against the ordinary production archive.
+        manifest_path = self.root / "providers/mangaall/manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["publication"] = "development"
+        manifest_path.write_text(json.dumps(manifest))
         (self.root / "tooling").mkdir()
         shutil.copyfile(ROOT / "tooling/verify_index.mjs", self.root / "tooling/verify_index.mjs")
         self.manifest = self.root / "providers/mangaall/manifest.json"
@@ -51,7 +61,20 @@ class Code11Gate(unittest.TestCase):
         self.assertEqual(self.check(event="push", auth=""), "DEVELOPMENT_ONLY_NOT_SIGNED")
         with self.assertRaisesRegex(ValueError, "development"):
             self.check()
-        self.assertFalse((ROOT / REVIEW_FILE).exists())
+        self.assertFalse(self.lock.exists())
+
+    def test_actual_prepared_release_lock_matches_ordinary_build_and_manual_gate(self):
+        actual_manifest = json.loads((ROOT / "providers/mangaall/manifest.json").read_text())
+        actual_lock = ROOT / REVIEW_FILE
+        if actual_manifest["publication"] == "development":
+            self.assertFalse(actual_lock.exists())
+            return
+        self.prepare()
+        self.assertEqual(json.loads(actual_lock.read_text()), json.loads(self.lock.read_text()))
+        shutil.copyfile(actual_lock, self.lock)
+        self.assertEqual(self.check(), "AUTHORIZED_CODE11_PREFLIGHT_ONLY_NOT_SIGNED")
+        with self.assertRaisesRegex(ValueError, "manual workflow dispatch"):
+            self.check(event="push", auth="")
 
     def test_exact_release_and_sequence37_rehearsal(self):
         # Development and release build must have the exact same bytes.
