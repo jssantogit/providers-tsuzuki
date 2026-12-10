@@ -90,9 +90,8 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
     if(!data.last&&page===63)throw Error("MangaAll lookup cursor budget exhausted");
     return {items,nextCursor:data.last?null:String(page+1)};
   }
-  async function chapters(input) {
-    const work=id(sourceId(SOURCE,input?.binding?.externalWorkId));
-    const facet=input.binding.facetId, lang=language(facet);
+  async function inventory(work, facet) {
+    const lang=language(facet);
     const info=await detail(work);
     if(info.translated_language!==lang)throw Error("MangaAll chapter language mismatch");
     const data=await api("GET","/api/v2/series/"+work+"/books/index",[["fields","List"]]);
@@ -122,6 +121,12 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
         rawNumber:number,...(validVolume===null?{}:{volume:validVolume}),title,language:facet,
         scanlationGroup:groups.join(", ").slice(0,160)||null,releaseDateMillis:date});
     }
+    return items;
+  }
+  async function chapters(input) {
+    const work=id(sourceId(SOURCE,input?.binding?.externalWorkId));
+    const facet=input.binding.facetId;
+    const items=await inventory(work,facet);
     const prefix="k1:"+work+":"+facet+":",generation=fingerprint(items);
     let offset=0;
     if(input.cursor!=null) {
@@ -140,7 +145,28 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
     const end=offset+result.length;
     return {items:result,nextCursor:end<items.length?prefix+generation+":"+end:null};
   }
+  // Research-only browser handoff. This does not claim native page delivery
+  // or permission to extract protected media. The official reader renders
+  // its own content, access controls and credits in the user's browser.
+  async function officialReaderTarget(input) {
+    const work=id(sourceId(SOURCE,input?.binding?.externalWorkId));
+    const facet=input.binding.facetId;
+    language(facet);
+    const prefix=SOURCE+":"+work+":";
+    if(typeof input.providerChapterId!=="string"||!input.providerChapterId.startsWith(prefix))
+      throw Error("MangaAll chapter source mismatch");
+    const book=id(input.providerChapterId.slice(prefix.length));
+    // A URL assembled from IDs is not enough: attest exact membership and
+    // nonzero page inventory in the correct translated edition first.
+    const rows=await inventory(work,facet);
+    if(!rows.some(row=>row.providerChapterId===prefix+book))
+      throw Error("MangaAll chapter work or language mismatch");
+    return Object.freeze({
+      type:"official_reader_url",
+      url:ORIGIN+"/series/"+work+"/reader/"+book,
+    });
+  }
   async function pages() { throw Error("Kagane Reader access transport unavailable"); }
-  // This is NOT a runtime reading source until normal authorized page delivery exists.
-  return Object.freeze({lookup,chapters,pages,readingReady:false});
+  // An official-reader handoff is NOT a native page-list capability.
+  return Object.freeze({lookup,chapters,pages,officialReaderTarget,readingReady:false});
 }
