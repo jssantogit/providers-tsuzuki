@@ -115,7 +115,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
           // Ask for earliest releases first: a long title can have every recent
           // chapter locked while chapter 1 is free. Upstream sort support must
           // be confirmed in the physical smoke; evidence still comes only from rows.
-          const {rows,more}=await inventory(work,facet,1,"asc"),preview=rows.slice(0,200);
+          const {rows,more}=await earlyInventory(work,facet,1),preview=rows.slice(0,200);
           const numbers=preview.map(row=>Math.round(row.rawNumber*1000));
           if(preview.length) {
             item.coverageOutcome="OBSERVED";
@@ -181,6 +181,17 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     rows.sort((a,b)=>a.rawNumber-b.rawNumber||a.providerChapterId.localeCompare(b.providerChapterId));
     return {rows,more:!complete};
   }
+  async function earlyInventory(work,facet,pageLimit,selectedId=null) {
+    try {
+      return await inventory(work,facet,pageLimit,"asc",selectedId);
+    } catch(error) {
+      // Some upstream versions may reject ascending sort. Retry only an
+      // explicit invalid-parameter HTTP status using the known descending
+      // request. Access denials, throttling and malformed data stay failures.
+      if(![400,422].includes(error?.httpStatus))throw error;
+      return inventory(work,facet,pageLimit,"desc",selectedId);
+    }
+  }
   async function chapters(input) {
     const work=id(sourceId(SOURCE,input?.binding?.externalWorkId)),facet=input.binding.facetId;
     const {rows}=await inventory(work,facet),hash=fingerprint(rows),prefix="w1:"+work+":"+facet+":";
@@ -207,7 +218,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     if(typeof input.providerChapterId!=="string"||!input.providerChapterId.startsWith(prefix))
       throw Error("MangaAll chapter source mismatch");
     const chapter=id(input.providerChapterId.slice(prefix.length));
-    const row=(await inventory(work,facet,50,"asc",input.providerChapterId)).rows.find(x=>x.providerChapterId===input.providerChapterId);
+    const row=(await earlyInventory(work,facet,50,input.providerChapterId)).rows.find(x=>x.providerChapterId===input.providerChapterId);
     if(!row)throw Error("Webcomics chapter not available for anonymous reading");
     const data=await api("chapter/detail",facet,{book_id:work,chapter_id:chapter,index:row.sourceIndex});
     if((data?.book_id!=null&&data.book_id!==work)||(data?.chapter_id!=null&&data.chapter_id!==chapter)||
