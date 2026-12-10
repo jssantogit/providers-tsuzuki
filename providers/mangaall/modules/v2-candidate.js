@@ -206,9 +206,16 @@ export function createMangaAllLookupV2Candidate(adapters, enabledSources = SOURC
       // metadata, and mark the affected source INCOMPLETE. Never report a
       // complete lookup after dropping even one observed candidate.
       while (utf8ByteLength(JSON.stringify(envelope)) > MAX_HOST_V2_BYTES) {
-        const removed = envelope.observedCandidates.pop();
-        if (!removed) throw Error("MangaAll V2 envelope exceeds Host budget");
-        const source = sourceStatuses.find(item => item.source === removed.source);
+        // Preserve source diversity within the bounded diagnostic envelope:
+        // trim the lowest-ranked observation of the most represented source,
+        // not every candidate from the sources at the end of the registry.
+        const source = sourceStatuses.reduce((largest, entry) =>
+          entry.observedCandidates >= largest.observedCandidates ? entry : largest);
+        if (!source.observedCandidates) throw Error("MangaAll V2 envelope exceeds Host budget");
+        let index = envelope.observedCandidates.length - 1;
+        while (index >= 0 && envelope.observedCandidates[index].source !== source.source) index--;
+        if (index < 0) throw Error("MangaAll V2 observation count mismatch");
+        envelope.observedCandidates.splice(index, 1);
         source.observedCandidates--;
         source.observationsTruncated = true;
         envelope.lookupComplete = false;
