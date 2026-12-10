@@ -1,5 +1,5 @@
 // Candidate direct public API integration. Endpoint conventions from
-// trashpenguin/seanime-extensions, atsumaru/provider.js (reviewed 2026-12-10).
+// trashpenguin/seanime-extensions and Keiyoushi src/en/atsumaru (reviewed 2026-12-10).
 // No challenge solving, borrowed sessions, or alternate origins.
 import { makeClient, safeText, sourceId, chapterNumber, dateMillis } from "../mangadot/modules/http.js";
 
@@ -44,8 +44,21 @@ function imageUrl(raw) {
   return url;
 }
 export function createAtsumaruAdapter(api = makeClient(ORIGIN, [
-  "/collections/manga/documents/search", "/api/manga/allChapters", "/api/read/chapter",
+  "/collections/manga/documents/search", "/api/manga/page", "/api/manga/allChapters", "/api/read/chapter",
 ])) {
+  async function detail(work) {
+    const result = await api("GET", "/api/manga/page", [["id",work]]);
+    const data = result?.mangaPage;
+    if (data?.id !== work || !safeText(data.title,160) || !Array.isArray(data.authors) ||
+        !Array.isArray(data.otherNames)) throw Error("MangaAll invalid API response");
+    return data;
+  }
+  function isNovel(row) {
+    return [row?.type,row?.medium].some(value=>typeof value==="string" && /novel/i.test(value));
+  }
+  function titleKey(value) {
+    return typeof value==="string"?value.normalize("NFKC").trim().toLowerCase():"";
+  }
   async function lookup(input) {
     english(input?.requestedLanguage);
     const title = safeText(input?.titles?.[0], 160);
@@ -63,16 +76,49 @@ export function createAtsumaruAdapter(api = makeClient(ORIGIN, [
     }
     const seen = new Set();
     const items = [];
+    let details = 0, previews = 0;
     for (const hit of data.hits) {
       const row = hit?.document, work = id(row?.id), name = safeText(row?.title,160);
       if (!name || seen.has(work)) throw Error("MangaAll invalid API response");
       seen.add(work);
       // Unknown format is retained as a bibliographic hint, not automatic
       // identity proof. Explicit novel rows cannot enter a comics Reader.
-      if (typeof row.type === "string" && /novel/i.test(row.type)) continue;
-      items.push({externalWorkId:"atsumaru:"+work,title:name,
+      if (isNovel(row)) continue;
+      const item={externalWorkId:"atsumaru:"+work,title:name,
         aliases:labels([...(Array.isArray(row.otherNames)?row.otherNames:[]),row.englishTitle]),
-        language:null});
+        language:null};
+      const exact=[name,...item.aliases].some(value=>titleKey(value)===titleKey(title));
+      if (exact && details<2) {
+        details++;
+        try {
+          const data=await detail(work);
+          if (isNovel(data)) continue;
+          item.title=safeText(data.title,160);
+          item.aliases=labels([name,...item.aliases,...data.otherNames]).filter(x=>x!==item.title);
+          // Explicit creator records only. Do not infer authors from title,
+          // scanlator names or a catalog cross-ID.
+          item.authors=[...new Set(data.authors
+            .filter(author=>author && typeof author.type==="string" &&
+              ["author","writer","story","story & art","story and art","original creator"].includes(author.type.toLowerCase()))
+            .map(author=>safeText(author.name,128)).filter(Boolean))].slice(0,8);
+          item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
+          if(input.coverageEvidenceVersion===1&&item.authors.length&&previews<1) {
+            previews++;
+            try {
+              const rows=await inventory(work), sample=rows.slice(0,200);
+              const numbers=sample.map(row=>row.rawNumber).filter(n=>n!==null&&n>=0&&n<=1000000).map(n=>Math.round(n*1000));
+              item.coverageOutcome=sample.length?"OBSERVED":"EMPTY";
+              item.coverageObservedCount=sample.length;
+              item.coverageHasMore=rows.length>sample.length;
+              if(numbers.length) {
+                item.coverageMinMilli=Math.min(...numbers);
+                item.coverageMaxMilli=Math.max(...numbers);
+              }
+            } catch { item.coverageOutcome="FAILED"; }
+          }
+        } catch { item.detailOutcome="DETAIL_FAILED"; }
+      }
+      items.push(item);
     }
     return {items,nextCursor:page*SIZE<data.found?String(page+1):null};
   }
@@ -130,9 +176,14 @@ export function createAtsumaruAdapter(api = makeClient(ORIGIN, [
     if (!record || (record.id!=null&&record.id!==chapter) || (record.mangaId!=null&&record.mangaId!==work) ||
         (record.language!=null&&record.language!=="en") || !Array.isArray(record.pages) ||
         !record.pages.length || record.pages.length>5000) throw Error("MangaAll invalid API response");
+    // The current public DTO guarantees array order but not an ordinal.
+    // Accept either all explicit ordinals or an entirely ordered array.
+    const explicit=record.pages.every(row=>row?.number!=null);
+    if(!explicit&&record.pages.some(row=>row?.number!=null))throw Error("MangaAll invalid page metadata");
     const numbers=new Set(), urls=new Set();
-    const rows=record.pages.map(row=>{
-      const n=typeof row?.number==="number" || (typeof row?.number==="string" && /^\d+$/.test(row.number)) ? Number(row.number) : NaN, url=imageUrl(row?.image);
+    const rows=record.pages.map((row,index)=>{
+      const n=!explicit?index:typeof row?.number==="number" || (typeof row?.number==="string" && /^\d+$/.test(row.number)) ? Number(row.number) : NaN, url=imageUrl(row?.image);
+      if(url.startsWith(CDN+"/static/promo/"))throw Error("Atsumaru chapter unavailable");
       if (!Number.isInteger(n)||n<0||numbers.has(n)||urls.has(url)) throw Error("MangaAll invalid page metadata");
       numbers.add(n);urls.add(url);return {n,url};
     }).sort((a,b)=>a.n-b.n);
