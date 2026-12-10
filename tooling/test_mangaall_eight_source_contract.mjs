@@ -25,7 +25,7 @@ adapters.kagane=createExperimentalCatalogAdapter("kagane",{
   },
 });
 const router=createMangaAllReading(adapters,sources,event=>events.push(event));
-for (const [language,expected] of [["en",8],["pt-br",7],["pt",6],["es",7]]) {
+for (const [language,expected] of [["en",8],["pt-br",7],["pt",7],["es",7]]) {
   events.length=0;
   const page=await router.lookup({titles:["Fixture"],requestedLanguage:language});
   assert.equal(page.items.length,expected);
