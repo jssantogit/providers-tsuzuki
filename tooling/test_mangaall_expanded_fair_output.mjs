@@ -36,4 +36,14 @@ while(cursor!==null) {
 assert.equal(seen.size,8*12);
 assert.equal(events.filter(x=>x.outcome==="published").reduce((n,x)=>n+x.published,0),96);
 assert(events.some(x=>x.outcome==="published"&&x.deferred>0));
+
+const {createMangaAllLookupV2Candidate}=await import(pathToFileURL(path.join(root,"modules/v2-candidate.js")).href);
+const audit=await createMangaAllLookupV2Candidate(adapters,sources).lookup({...input,diagnosticsVersion:2});
+const counts=audit.sourceStatuses.map(status=>status.observedCandidates);
+assert(counts.every(count=>count>0),"every represented source retains observations");
+assert(Math.max(...counts)-Math.min(...counts)<=1,"no source monopolizes the diagnostic budget");
+assert(audit.sourceStatuses.some(status=>status.observationsTruncated));
+assert.equal(audit.lookupComplete,false);
+assert(Buffer.byteLength(JSON.stringify(audit),"utf8")<=48*1024);
+
 console.log("MANGAALL_EXPANDED_FAIR_OUTPUT=PASS");
