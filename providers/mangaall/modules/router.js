@@ -334,12 +334,18 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
         }
       }));
       const successful = replies.filter((r) => !r.failure);
-      if (!successful.length) return allSourcesFailed(replies);
+      if (!successful.length) {
+        const prior = deferred ? [{
+          error: { code: deferred.failure.lookupFailureCode, status: deferred.failure.lookupHttpStatus ?? null },
+        }] : [];
+        return allSourcesFailed([...prior, ...replies]);
+      }
       // A source that failed both bounded attempts is not an exhaustively
       // searched empty source. Keep healthy candidates from earlier pages in
       // the Host's partial salvage path by returning an existing typed failure
       // envelope instead of a completed null cursor. No third upstream retry.
       const terminalMangaFire = (reply) =>
+        (sourceIds.length > SOURCE_IDS.length || reply.source === "mangafire") &&
         (reply.error.code === "CHALLENGE_BLOCKED" || [401, 403, 404, 429].includes(reply.error.status));
       const exhausted = replies.filter((reply) => reply.failure && (reply.retried || terminalMangaFire(reply)));
       // The published code9 V1 contract returns only a closed failure here,

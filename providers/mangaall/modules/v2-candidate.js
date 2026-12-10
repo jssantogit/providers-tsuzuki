@@ -109,7 +109,7 @@ export function createMangaAllLookupV2Candidate(adapters, enabledSources = SOURC
               lookupFailureCode: page.lookupFailureCode,
               lookupHttpStatus: page.lookupHttpStatus,
             });
-            if (["mangafire", "comick", "mangaball"].includes(source) && (observed.failure.code === "CHALLENGE_BLOCKED" ||
+            if ((sourceOrder.length > SOURCE_ORDER.length || source === "mangafire") && (observed.failure.code === "CHALLENGE_BLOCKED" ||
                 [401, 403, 404, 429].includes(observed.failure.httpStatus))) observed.failure.retryable = false;
             return page; // no mutation of original adapter response
           }
@@ -138,7 +138,7 @@ export function createMangaAllLookupV2Candidate(adapters, enabledSources = SOURC
         } catch (error) {
           observed.status = "FAILED";
           observed.failure = classifiedFailure(error);
-          if (["mangafire", "comick", "mangaball"].includes(source) && (observed.failure.code === "CHALLENGE_BLOCKED" ||
+          if ((sourceOrder.length > SOURCE_ORDER.length || source === "mangafire") && (observed.failure.code === "CHALLENGE_BLOCKED" ||
               [401, 403, 404, 429].includes(observed.failure.httpStatus))) observed.failure.retryable = false;
           throw error; // original router handles the same error
         }

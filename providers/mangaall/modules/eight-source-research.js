@@ -5,14 +5,34 @@ import { createComickCatalogAdapter } from "./sources/comick/catalog.js";
 import { createMangaBallAdapter } from "./sources/mangaball/catalog.js";
 import { createExperimentalCatalogAdapter } from "./sources/experimental-contract.js";
 
-// Explicit research-only factory; the signed default entrypoint is unchanged.
-export function createEightSourceResearch(existing, transports, sink) {
-  const adapters = { ...existing,
-    comick: createComickCatalogAdapter(transports.comick),
-    mangaball: createMangaBallAdapter(transports.mangaball),
-    atsumaru: createExperimentalCatalogAdapter("atsumaru", transports.atsumaru),
-    kagane: createExperimentalCatalogAdapter("kagane", transports.kagane),
-    onisaga: createExperimentalCatalogAdapter("onisaga", transports.onisaga),
+// Research registry is independent of authorized runtime capabilities.
+// An absent transport is NOT an empty inventory, and does not prevent the
+// other four candidates from being evaluated in isolation.
+export function createEightSourceResearch(existing, transports = {}, sink) {
+  const adapters = { ...existing };
+  const factories = {
+    comick: transport => createComickCatalogAdapter(transport),
+    mangaball: transport => createMangaBallAdapter(transport),
+    atsumaru: transport => createExperimentalCatalogAdapter("atsumaru", transport),
+    kagane: transport => createExperimentalCatalogAdapter("kagane", transport),
+    onisaga: transport => createExperimentalCatalogAdapter("onisaga", transport),
   };
-  return withRouterTelemetry(observe => createMangaAllLookupV2Candidate(adapters, EXPERIMENTAL_SOURCE_IDS, observe), sink);
+  const status = {};
+  for (const [source, factory] of Object.entries(factories)) {
+    if (Object.hasOwn(existing, source)) throw Error("MangaAll duplicate research source");
+    const transport = transports[source];
+    if (transport == null) {
+      status[source] = "TRANSPORT_UNAVAILABLE";
+      continue;
+    }
+    adapters[source] = factory(transport);
+    status[source] = "CATALOG_CONTRACT_ONLY";
+  }
+  const active = EXPERIMENTAL_SOURCE_IDS.filter(source => Object.hasOwn(adapters, source));
+  const reading = withRouterTelemetry(observe => createMangaAllLookupV2Candidate(adapters, active, observe), sink);
+  return Object.freeze({
+    ...reading,
+    researchSourceStatus: Object.freeze(status),
+    activeSourceIds: Object.freeze(active),
+  });
 }

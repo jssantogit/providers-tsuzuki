@@ -2,6 +2,7 @@
 // Reference contract: comick.dev/docs; catalog explorer must be verified
 // before wiring a live transport. No mirrors, OAuth or reader permission.
 import { safeText, sourceId, chapterNumber, dateMillis } from "../mangadot/modules/http.js";
+import { lookupTitleMatches } from "../../router.js";
 const SOURCE = "comick";
 const LANGS = new Set(["en","pt-br","pt","es"]);
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -32,10 +33,18 @@ export function createComickCatalogAdapter(api) {
     const rows = await api("GET","/v1.0/search/",[["q",title],["limit",LIMIT]]);
     if (!Array.isArray(rows) || rows.length >= LIMIT) throw Error("MangaAll invalid API response");
     const items = [], seen = new Set();
+    let detailCalls = 0;
     for (const row of rows) {
       const hid = id(row?.hid), name = safeText(row?.title);
       if (!name || seen.has(hid)) throw Error("MangaAll invalid API response");
       seen.add(hid);
+      const candidate = { externalWorkId:SOURCE+":"+hid, title:name, language:null };
+      const exact = lookupTitleMatches([title],candidate);
+      if (detailCalls >= 3 || (!exact && items.length !== 0)) {
+        items.push({ ...candidate, detailOutcome:exact?"BUDGET_EXHAUSTED":"SKIPPED_IRRELEVANT" });
+        continue;
+      }
+      detailCalls++;
       // Source detail must identify the exact same HID; preserve aliases
       // and original credit spellings, never treat rank as authority.
       const details = await api("GET","/v1.0/comic/"+hid,[]);
