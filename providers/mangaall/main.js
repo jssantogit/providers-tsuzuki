@@ -13,9 +13,10 @@ import mangaDot from "./modules/sources/mangadot/future-main.js";
 import mangaFire from "./modules/sources/mangafire/main.js";
 import mangaBall from "./modules/sources/mangaball/main.js";
 import oniSaga from "./modules/sources/onisaga/main.js";
+import { createWebcomicsAdapter } from "./modules/sources/webcomics/reading.js";
 import { createAtsumaruAdapter } from "./modules/sources/atsumaru/reading.js";
 
-const sourceIds = ["mangadex", "mangadot", "mangafire", "mangaball", "atsumaru", "onisaga"];
+const sourceIds = ["mangadex", "mangadot", "mangafire", "mangaball", "atsumaru", "onisaga", "webcomics"];
 
 const adapters = assertReadingReadyAdapters({
   mangadex: mangaDex.reading,
@@ -24,6 +25,7 @@ const adapters = assertReadingReadyAdapters({
   mangaball: mangaBall.reading,
   atsumaru: createAtsumaruAdapter(),
   onisaga: oniSaga.reading,
+  webcomics: createWebcomicsAdapter(),
 }, sourceIds);
 
 export default {
