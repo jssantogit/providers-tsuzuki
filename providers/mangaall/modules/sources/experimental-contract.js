@@ -6,7 +6,7 @@ import { safeText, sourceId, chapterNumber } from "./mangadot/modules/http.js";
 const LANGUAGES = Object.freeze({
   atsumaru: ["en"],
   kagane: ["en", "pt-br", "pt", "es"],
-  onisaga: ["en", "pt-br", "es"],
+  onisaga: ["en", "pt-br", "pt", "es"],
 });
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 function localId(raw) {
