@@ -47,7 +47,9 @@
         "https://atsu.moe",
         "https://cdn.atsu.moe",
         "https://onisaga.com",
-        "https://media.onisaga.com"
+        "https://media.onisaga.com",
+        "https://official-website-api.webcomicsapp.com",
+        "https://*.mangaina.com"
       ],
       "localNetwork": false
     },
