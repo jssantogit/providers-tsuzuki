@@ -484,6 +484,7 @@ async function chapters(input) {
 
   const language = languageFacet(binding.facetId);
 
+  // The Host bounds opaque cursors; use the exact HID and language rather than a page-only token.
   const cursorPrefix = `chapters:${language}:${externalWorkId}:`;
   const rawCursor = input?.cursor;
   if (rawCursor != null && (typeof rawCursor !== "string" || !rawCursor.startsWith(cursorPrefix) ||

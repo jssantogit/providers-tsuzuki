@@ -224,12 +224,13 @@ jobs:
           PY
 
   conformance:
-    name: Code11 production-source conformance (unsigned)
+    name: Historical code11 production-source conformance (immutable baseline)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 45ea311bd2ab58d136df7d10caa963d8b00ab0a8
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -275,3 +276,54 @@ jobs:
       - name: Code11 publication authorization and unsigned sequence37 rehearsal
         run: |
           MANGAALL_CODE11_SEQUENCE36_ROOT="$RUNNER_TEMP/reference" python3 -m unittest discover -s tooling -p 'test_mangaall_code11_publication_gate.py' -v
+
+  code12-language-matrix:
+    name: Code12 real package multilingual contract (unsigned)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify immutable official index and candidate scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code 45ea311bd2ab58d136df7d10caa963d8b00ab0a8 -- dist repository providers/mangafire
+          node tooling/verify_index.mjs
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path('providers/mangaall/manifest.json').read_text())
+          assert manifest['publication'] == 'development'
+          assert manifest['version'] == {'name': '0.6.1', 'code': 12}
+          assert manifest['contentLanguages'] == ['en', 'pt-br', 'pt', 'es']
+          assert manifest['minHostApi'] == 2
+          assert manifest['permissions']['browser']['origins'] == []
+          PY
+          python3 tooling/check_repository.py
+      - name: Build actual unsigned candidate and run language matrix
+        run: |
+          set -euo pipefail
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code12.tsz"
+          dir="$RUNNER_TEMP/code12-extracted"
+          python3 -m zipfile -e "$RUNNER_TEMP/code12.tsz" "$dir"
+          printf '{"type":"module"}\n' > "$dir/package.json"
+          node tooling/test_mangaall_code12_language_matrix.mjs "$dir"
+          node tooling/test_mangaall_future_code11_real_router.mjs "$dir"
+          node tooling/test_mangaall_future_mangafire_transport.mjs "$dir"
+          node tooling/test_mangaall_recovered_source_contract.mjs "$dir"
+      - name: Upload unsigned candidate for independent Host replay only
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code12-UNSIGNED-OFFLINE
+          path: ${{ runner.temp }}/code12.tsz
+          if-no-files-found: error
+          retention-days: 7
