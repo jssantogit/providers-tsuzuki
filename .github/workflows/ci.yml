@@ -317,6 +317,7 @@ jobs:
           python3 -m zipfile -e "$RUNNER_TEMP/code12.tsz" "$dir"
           printf '{"type":"module"}\n' > "$dir/package.json"
           node tooling/test_mangaall_code12_language_matrix.mjs "$dir"
+          node tooling/test_mangaall_five_source_research.mjs "$dir"
           node tooling/test_mangaall_future_code11_real_router.mjs "$dir"
           node tooling/test_mangaall_future_mangafire_transport.mjs "$dir"
           node tooling/test_mangaall_recovered_source_contract.mjs "$dir"

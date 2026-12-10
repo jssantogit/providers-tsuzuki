@@ -7,7 +7,15 @@
  * MangaDex stays development-only until credit, removal and image gates pass.
  */
 const SOURCE_IDS = Object.freeze(["mangadex", "mangadot", "mangafire"]);
-const SOURCE_SET = new Set(SOURCE_IDS);
+const KNOWN_SOURCE_IDS = Object.freeze([...SOURCE_IDS, "comick", "mangaball"]);
+export function validateSourceOrder(sources) {
+  if (!Array.isArray(sources) || sources.length === 0 ||
+      new Set(sources).size !== sources.length ||
+      sources.some(source => !KNOWN_SOURCE_IDS.includes(source))) {
+    throw new Error("MangaAll invalid source registry");
+  }
+  return Object.freeze([...sources]);
+}
 const PROVIDER_ID = "app.tsuzuki.mangaall";
 // Runtime output is capped at 64 KiB of UTF-8, not JavaScript UTF-16 code units.
 // Leave substantial margin for the response envelope and continuation cursor.
@@ -40,6 +48,9 @@ const SOURCE_LANGUAGES = Object.freeze({
   mangadex: new Set(["en", "pt-br", "pt", "es"]),
   mangadot: new Set(["en", "pt-br", "pt", "es"]),
   mangafire: new Set(["en", "pt-br", "pt", "es"]),
+  // Research scope, NOT an assertion of upstream coverage or authorization.
+  comick: new Set(["en", "pt-br", "pt", "es"]),
+  mangaball: new Set(["en", "pt-br", "pt", "es"]),
 });
 
 // Ranked search hits are hints, never proof of work identity. Token
@@ -117,8 +128,8 @@ function allSourcesFailed(replies) {
 
 function invalidCursor() { throw new Error("MangaAll invalid cursor"); }
 
-function lookupState(value) {
-  if (value == null) return SOURCE_IDS.map((source) => [source, null, false, 0]);
+function lookupState(value, sourceIds) {
+  if (value == null) return sourceIds.map((source) => [source, null, false, 0]);
   if (typeof value !== "string" || value.length > MAX_CURSOR_LENGTH) invalidCursor();
   let parsed;
   try { parsed = JSON.parse(value); } catch { invalidCursor(); }
@@ -128,8 +139,8 @@ function lookupState(value) {
     invalidCursor();
   }
   const keys = Object.keys(parsed.remaining);
-  if (!keys.length || keys.some((key) => !SOURCE_SET.has(key))) invalidCursor();
-  return SOURCE_IDS.filter((key) => keys.includes(key)).map((key) => {
+  if (!keys.length || keys.some((key) => !sourceIds.includes(key))) invalidCursor();
+  return sourceIds.filter((key) => keys.includes(key)).map((key) => {
     const entry = parsed.remaining[key];
     // A failed source is retried at most once, with the original cursor.
     // The explicit retry bit prevents unbounded pages for an outage.
@@ -157,7 +168,7 @@ function lookupState(value) {
 // the very next page. It never converts a source outage into a complete empty
 // lookup and never performs an extra network request to report the failure.
 // Opt-in V2 audits retain their original V1 cursor grammar for Host parity.
-function deferredLookupState(value, language) {
+function deferredLookupState(value, language, sourceIds) {
   if (typeof value !== "string" || value.length > MAX_CURSOR_LENGTH) return null;
   let state;
   try { state = JSON.parse(value); } catch { return null; }
@@ -177,9 +188,9 @@ function deferredLookupState(value, language) {
       (failure.code === "UNCLASSIFIED_ERROR" && failure.status !== null) ||
       (failure.code === "INVALID_RESPONSE" && failure.status !== null)) invalidCursor();
   const keys = Object.keys(state.remaining);
-  if (keys.some(key => !SOURCE_SET.has(key))) invalidCursor();
+  if (keys.some(key => !sourceIds.includes(key))) invalidCursor();
   const pending = keys.length
-    ? lookupState(JSON.stringify({ v: 1, remaining: state.remaining })) : [];
+    ? lookupState(JSON.stringify({ v: 1, remaining: state.remaining }), sourceIds) : [];
   return {
     pending,
     failure: {
@@ -189,7 +200,7 @@ function deferredLookupState(value, language) {
   };
 }
 
-function sourceForWork(binding) {
+function sourceForWork(binding, sourceIds) {
   if (!binding || typeof binding !== "object" ||
       (binding.providerId != null && binding.providerId !== PROVIDER_ID)) {
     throw new Error("MangaAll invalid work binding");
@@ -198,7 +209,7 @@ function sourceForWork(binding) {
   if (typeof value !== "string" || value.length > 256) throw new Error("MangaAll invalid work ID");
   const index = value.indexOf(":");
   const source = value.slice(0, index);
-  if (index <= 0 || !SOURCE_SET.has(source)) throw new Error("MangaAll unknown source");
+  if (index <= 0 || !sourceIds.includes(source)) throw new Error("MangaAll unknown source");
   const localId = value.slice(index + 1);
   if (!localId || (source === "mangafire" && !FIRE_ID.test(localId))) {
     throw new Error("MangaAll invalid work ID");
@@ -223,8 +234,9 @@ function sourceAdapter(adapters, source) {
   return adapter;
 }
 
-export function createMangaAllReading(adapters) {
+export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS) {
   if (!adapters || typeof adapters !== "object") throw new Error("MangaAll adapters required");
+  const sourceIds = validateSourceOrder(enabledSources);
 
   return Object.freeze({
     async lookup(input) {
@@ -241,7 +253,7 @@ export function createMangaAllReading(adapters) {
         throw new Error("MangaAll unsupported lookup language");
       }
       const deferred = input?.diagnosticsVersion === 2
-        ? null : deferredLookupState(input?.cursor, language);
+        ? null : deferredLookupState(input?.cursor, language, sourceIds);
       // Every explicit facet now has a scoped continuation. Never reuse a cursor
       // from one language in another, including the old EN/PT-BR pair.
       const scopedFacet = language !== null;
@@ -254,7 +266,7 @@ export function createMangaAllReading(adapters) {
             Object.keys(state).length !== 3 || !Object.hasOwn(state, "remaining")) invalidCursor();
         scopedCursor = JSON.stringify({ v: 1, remaining: state.remaining });
       }
-      const allPending = deferred ? deferred.pending : lookupState(scopedCursor);
+      const allPending = deferred ? deferred.pending : lookupState(scopedCursor, sourceIds);
       if (deferred && !allPending.length) return deferred.failure;
       // Source cursors are not exchangeable between language facets. Never
       // resume an English-only HID inside a Portuguese lookup; nor call a
@@ -308,7 +320,8 @@ export function createMangaAllReading(adapters) {
       // searched empty source. Keep healthy candidates from earlier pages in
       // the Host's partial salvage path by returning an existing typed failure
       // envelope instead of a completed null cursor. No third upstream retry.
-      const terminalMangaFire = (reply) => reply.source === "mangafire" &&
+      const terminalMangaFire = (reply) => (reply.source === "mangafire" ||
+        reply.source === "comick" || reply.source === "mangaball") &&
         (reply.error.code === "CHALLENGE_BLOCKED" || [401, 403, 404, 429].includes(reply.error.status));
       const exhausted = replies.filter((reply) => reply.failure && (reply.retried || terminalMangaFire(reply)));
       // The published code9 V1 contract returns only a closed failure here,
@@ -386,7 +399,7 @@ export function createMangaAllReading(adapters) {
       return { items, nextCursor };
     },
     async chapters(input) {
-      const { source, localId } = sourceForWork(input?.binding);
+      const { source, localId } = sourceForWork(input?.binding, sourceIds);
       const language = requireLanguage(input.binding, source);
       const adapter = sourceAdapter(adapters, source);
       if (typeof adapter.chapters !== "function") throw new Error("MangaAll chapters unavailable");
@@ -423,7 +436,7 @@ export function createMangaAllReading(adapters) {
       return { ...page, items };
     },
     async pages(input) {
-      const { source, localId } = sourceForWork(input?.binding);
+      const { source, localId } = sourceForWork(input?.binding, sourceIds);
       requireLanguage(input.binding, source);
       const chapterId = requireChapterId(source, input?.providerChapterId);
       const adapter = sourceAdapter(adapters, source);

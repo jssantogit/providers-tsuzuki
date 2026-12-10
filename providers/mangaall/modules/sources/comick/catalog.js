@@ -1,0 +1,88 @@
+// Research adapter for official Comick catalog metadata only.
+// Reference contract: comick.dev/docs; catalog explorer must be verified
+// before wiring a live transport. No mirrors, OAuth or reader permission.
+import { safeText, sourceId, chapterNumber, dateMillis } from "../mangadot/modules/http.js";
+const SOURCE = "comick";
+const LANGS = new Set(["en","pt-br","pt","es"]);
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+const LIMIT = 30;
+function facet(value) {
+  if (!LANGS.has(value)) throw Error("MangaAll unsupported language");
+  return value;
+}
+function id(value) {
+  if (typeof value !== "string" || !ID.test(value)) throw Error("MangaAll invalid API response");
+  return value;
+}
+function textList(rows, field) {
+  if (!Array.isArray(rows)) return [];
+  return [...new Set(rows.map(row => safeText(row?.[field])).filter(Boolean))].slice(0,32);
+}
+export function createComickCatalogAdapter(api) {
+  if (typeof api !== "function") throw Error("Comick catalog transport required");
+  async function lookup(input) {
+    facet(input?.requestedLanguage);
+    if (input?.cursor != null) throw Error("MangaAll invalid cursor");
+    const title = safeText(input?.titles?.[0],100);
+    if (title.length < 2) throw Error("MangaAll missing lookup title");
+    // Bounded lookup is non-exhaustive at the response limit. Do not promote
+    // an apparent unique result or invent a continuation.
+    const rows = await api("GET","/v1.0/search/",[["q",title],["limit",LIMIT]]);
+    if (!Array.isArray(rows) || rows.length >= LIMIT) throw Error("MangaAll invalid API response");
+    const items = [], seen = new Set();
+    for (const row of rows) {
+      const hid = id(row?.hid), name = safeText(row?.title);
+      if (!name || seen.has(hid)) throw Error("MangaAll invalid API response");
+      seen.add(hid);
+      // Source detail must identify the exact same HID; preserve aliases
+      // and original credit spellings, never treat rank as authority.
+      const details = await api("GET","/v1.0/comic/"+hid,[]);
+      if (details?.comic?.hid !== hid) throw Error("MangaAll invalid API response");
+      const slug = id(details.comic.slug);
+      const verifiedTitle = safeText(details.comic.title);
+      if (!verifiedTitle) throw Error("MangaAll invalid API response");
+      items.push({
+        externalWorkId:SOURCE+":"+hid,title:verifiedTitle,
+        aliases:[...new Set([name,...textList(details.comic.md_titles,"title")])].filter(x=>x!==verifiedTitle).slice(0,32),
+        authors:textList(details.authors,"name"),
+        url:"https://comick.dev/comic/"+slug,language:null,
+        // Catalog observations are not reading availability.
+        detailOutcome:"DETAIL_FAILED",
+      });
+    }
+    return {items,nextCursor:null};
+  }
+  async function chapters(input) {
+    const hid=sourceId(SOURCE,input?.binding?.externalWorkId);
+    const language=facet(input?.binding?.facetId);
+    const prefix="comick:"+hid+":"+language+":";
+    const cursor=input?.cursor;
+    if(cursor!=null && (typeof cursor!=="string" || !cursor.startsWith(prefix) ||
+        !/^[1-9][0-9]{0,2}$/.test(cursor.slice(prefix.length)))) throw Error("MangaAll invalid cursor");
+    const page=cursor==null?1:Number(cursor.slice(prefix.length));
+    if(page>32) throw Error("MangaAll invalid cursor");
+    const result=await api("GET","/v1.0/comic/"+hid+"/chapters",
+      [["lang",language],["page",page],["limit",LIMIT]]);
+    if (!Array.isArray(result?.chapters) || result.chapters.length>LIMIT ||
+        !Number.isInteger(result.total) || result.total<0 ||
+        (page-1)*LIMIT+result.chapters.length>result.total ||
+        (result.total>page*LIMIT && result.chapters.length!==LIMIT)) throw Error("MangaAll invalid API response");
+    const seen=new Set();
+    const items=result.chapters.map(row=>{
+      const chapter=id(row?.hid);
+      if(seen.has(chapter) || row.lang!==language ||
+          (row.comic_hid!=null && row.comic_hid!==hid)) throw Error("MangaAll invalid API response");
+      seen.add(chapter);
+      const number=chapterNumber(row.chap);
+      return {providerChapterId:SOURCE+":"+chapter,
+        rawLabel:number===null?"Unnumbered source entry":"Ch. "+number,
+        rawNumber:number,title:safeText(row.title,3900)||null,language,
+        scanlationGroup:Array.isArray(row.group_name)?row.group_name.map(x=>safeText(x)).filter(Boolean).join(", ").slice(0,1024)||null:null,
+        releaseDateMillis:dateMillis(row.created_at)};
+    });
+    const nextCursor=page*LIMIT<result.total?prefix+String(page+1):null;
+    return {items,nextCursor};
+  }
+  async function pages() { throw Error("Comick Reader availability not verified"); }
+  return Object.freeze({lookup,chapters,pages});
+}
