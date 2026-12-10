@@ -43,11 +43,11 @@ function fingerprint(rows) {
 }
 function trustedImage(raw) {
   if (typeof raw !== "string" || !raw || raw.length > 2048 ||
-      /[\\\x00-\x20\x7f]/u.test(raw) || /%(?:2e|2f|5c)/i.test(raw)) throw Error("MangaAll untrusted image origin");
+      /[\\\x00-\x20\x7f]/u.test(raw)) throw Error("MangaAll untrusted image origin");
   const value = raw.startsWith("/") && !raw.startsWith("//") ? ORIGIN + raw : raw;
   const match = /^(https:\/\/[a-z0-9.-]+)(\/[^?#]*)(?:\?[^#]*)?$/u.exec(value);
   if (!match || ![ORIGIN, CDN].includes(match[1]) ||
-      match[2].split("/").some(x => x === "." || x === "..")) throw Error("MangaAll untrusted image origin");
+      /%(?:2e|2f|5c)/i.test(match[2]) || match[2].split("/").some(x => x === "." || x === "..")) throw Error("MangaAll untrusted image origin");
   return value;
 }
 export function createOniSagaHttpTransport(request = makeClient(ORIGIN, ROUTES.map(x => "/api/rpc/" + x))) {
@@ -103,7 +103,7 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
       if (index < page && next === null) throw Error("MangaAll invalid cursor");
     }
     const items = [], seen = new Set();
-    let details = 0;
+    let details = 0, previews = 0;
     for (const row of result.items) {
       const slug = requireId(row?.slug, SLUG), title = safeText(row.title, 160);
       if (!title || seen.has(slug)) throw Error("MangaAll invalid API response");
@@ -111,14 +111,37 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
       const item = { externalWorkId: SOURCE + ":" + slug, title, language: null, url: ORIGIN + "/title/" + slug };
       if (details < 3 && title.normalize("NFKC").toLowerCase() === q.normalize("NFKC").toLowerCase()) {
         details++;
-        const data = await detail(slug);
-        item.title = safeText(data.canonical_title, 160);
-        item.aliases = title === item.title ? [] : [title];
-        const names = [...new Set((Array.isArray(data.credits) ? data.credits : [])
-          .filter(c => ["story", "author", "story_and_art", "original_creator"].includes(c?.role))
-          .map(c => typeof c.name === "string" ? c.name.trim() : ""))];
-        item.authors = names.length <= 8 && names.every(n => n.length > 0 && n.length <= 128) ? names : [];
-        item.detailOutcome = item.aliases.length ? "VERIFIED_WITH_ALIASES" : "VERIFIED_NO_ALIASES";
+        try {
+          const data = await detail(slug);
+          item.title = safeText(data.canonical_title, 160);
+          item.aliases = title === item.title ? [] : [title];
+          const names = [...new Set((Array.isArray(data.credits) ? data.credits : [])
+            .filter(c => ["story", "author", "story_and_art", "original_creator"].includes(c?.role))
+            .map(c => typeof c.name === "string" ? c.name.trim() : ""))];
+          item.authors = names.length <= 8 && names.every(n => n.length > 0 && n.length <= 128) ? names : [];
+          item.detailOutcome = item.aliases.length ? "VERIFIED_WITH_ALIASES" : "VERIFIED_NO_ALIASES";
+          if (input.coverageEvidenceVersion === 1 && item.authors.length && previews < 1) {
+            previews++;
+            try {
+              const {rows, more} = await inventory(slug, lang, input.requestedLanguage, data, 1);
+              const sample = rows.slice(0, 200);
+              const numbers = sample.map(row => row.rawNumber).filter(n => n !== null && n <= 1000000).map(n => Math.round(n * 1000));
+              if (sample.length) {
+                item.coverageOutcome = "OBSERVED";
+                item.coverageObservedCount = sample.length;
+                item.coverageHasMore = more || rows.length > sample.length;
+                if (numbers.length) {
+                  item.coverageMinMilli = Math.min(...numbers);
+                  item.coverageMaxMilli = Math.max(...numbers);
+                }
+              } else if (!more) {
+                item.coverageOutcome = "EMPTY";
+                item.coverageObservedCount = 0;
+                item.coverageHasMore = false;
+              } else item.coverageOutcome = "UNKNOWN";
+            } catch { item.coverageOutcome = "FAILED"; }
+          }
+        } catch { item.detailOutcome = "DETAIL_FAILED"; }
       }
       items.push(item);
     }
@@ -139,12 +162,13 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
     }
     return map;
   }
-  async function inventory(slug, lang, canonicalLanguage) {
-    const data = await detail(slug), scope = scopeFor(data, lang);
-    if (!scope) return [];
+  async function inventory(slug, lang, canonicalLanguage, detailData = null, pageLimit = 81) {
+    const data = detailData ?? await detail(slug), scope = scopeFor(data, lang);
+    if (!scope) return {rows: [], more: false};
     const rows = [], units = new Set(), releases = new Set(), cursors = new Set();
-    let next = null;
+    let next = null, fetchedPages = 0;
     do {
+      fetchedPages++;
       const result = await rpc("chapters/index", { workId: data.reading.workId, streamId: scope.streamId,
         ...(scope.editionId == null ? {} : { editionId: scope.editionId }),
         lang, order: "desc", limit: 200, ...(next == null ? {} : { cursor: next }) });
@@ -184,13 +208,14 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
             releaseDateMillis: dateMillis(release.readableAt ?? release.publishedAt) });
         }
       }
-    } while (next !== null);
-    return rows;
+    } while (next !== null && fetchedPages < pageLimit);
+    if (next !== null && pageLimit === 81) throw Error("MangaAll inventory budget exhausted");
+    return {rows, more: next !== null};
   }
   async function chapters(input) {
     const slug = requireId(sourceId(SOURCE, input?.binding?.externalWorkId), SLUG);
     const canonicalLanguage = input.binding.facetId, lang = facet(canonicalLanguage);
-    const rows = await inventory(slug, lang, canonicalLanguage), generation = fingerprint(rows);
+    const {rows} = await inventory(slug, lang, canonicalLanguage), generation = fingerprint(rows);
     const prefix = "o1:" + slug + ":" + canonicalLanguage + ":";
     let offset = 0;
     if (input.cursor != null) {
