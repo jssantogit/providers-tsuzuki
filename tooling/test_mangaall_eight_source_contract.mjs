@@ -82,6 +82,12 @@ assert.equal(deliveryEvents.at(-1).outcome,"failed");
 
 
 const {assertReadingReadyAdapters}=await load("modules/router.js");
+assert.throws(()=>assertReadingReadyAdapters({atsumaru:{
+  lookup(){},chapters(){},pages(){},
+}},["atsumaru"]),/incomplete reading source/);
+const mangaBallCatalog=(await load("modules/sources/mangaball/catalog.js")).createMangaBallAdapter(async()=>{throw Error("unexpected network")});
+assert.throws(()=>assertReadingReadyAdapters({mangaball:mangaBallCatalog},["mangaball"]),/incomplete reading source/);
+
 const {createComickCatalogAdapter}=await load("modules/sources/comick/catalog.js");
 const origin="https://images.example.invalid";
 for(const source of ["kagane","onisaga","comick"]) {
