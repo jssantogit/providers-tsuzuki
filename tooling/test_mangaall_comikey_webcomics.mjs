@@ -94,6 +94,24 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   const delivered=await createWebcomicsAdapter().pages({binding,providerChapterId});
   check(delivered.pages[0].url==="https://img.mangaina.com/a.webp","real Webcomics transport");
   delete globalThis.tsuzuki;
+  const target=await ck.officialReaderTarget({binding:cb,providerChapterId:"comikey:br:430:e1"});
+  check(target.type==="official_reader_url"&&target.url==="https://br.comikey.com/read/fixture/e1/episode-1/","official URL only");
+  await rejects(()=>ck.officialReaderTarget({binding:cb,providerChapterId:"comikey:br:430:e2"}),/not available/);
+  await rejects(()=>ck.officialReaderTarget({binding:cb,providerChapterId:"comikey:br:431:e1"}),/not available/);
+  const pagesSeen=[];
+  const paginated=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route!=="chapter/list")throw Error("unexpected route");
+    pagesSeen.push(body.page);
+    check(body.size===200,"bounded request page");
+    return body.page===1?{list:Array.from({length:200},(_,i)=>({
+      chapter_id:(i+1).toString(16).padStart(24,"0"),index:i+2,name:"Chapter "+(i+2),is_pay:i!==199,
+      update_time:1700000000000
+    })),pagination:{next:true}}:{list:[{chapter_id:"f".repeat(24),index:1,name:"Chapter 1",is_pay:false,update_time:1700000000000}],pagination:{next:false}};
+  });
+  const collected=await paginated.chapters({binding});
+  check(pagesSeen.join(",")==="1,2"&&collected.items.length===2&&collected.items[0].rawNumber===1,"multi-page free inventory, earliest first");
+  const repeated=createWebcomicsAdapter(async()=>({list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}],pagination:{next:true}}));
+  await rejects(()=>repeated.chapters({binding}),/invalid API response/);
   return count;
 }
 const result=await runFixtures({
