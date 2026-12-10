@@ -38,4 +38,39 @@ assert.equal(observation.verified,false);
 assert.equal(observation.items[0].language,null);
 await assert.rejects(research.observe({titles:["Fixture"],requestedLanguage:"pt-br",cursor:"fake"}),/invalid API request/);
 assert.equal(typeof research.pages,"undefined");
+
+const {createComickCatalogAdapter,createComickCatalogHttpTransport}=await import(
+  pathToFileURL(path.resolve(root,"modules/sources/comick/catalog.js")).href);
+const previousHost=globalThis.tsuzuki;
+const calls=[];
+let status=200;
+try {
+  globalThis.tsuzuki={http:{request:async(method,url,headers)=>{
+    calls.push({method,url,headers:JSON.parse(headers)});
+    const route=new URL(url).pathname;
+    const payload=route==="/v1.0/search"?[{hid:"fixture",title:"Fixture"}]:
+      route.endsWith("/chapters")?{total:1,chapters:[{hid:"chapter1",lang:"pt-br",chap:"1",comic_hid:"fixture"}]}:
+      {comic:{hid:"fixture",slug:"fixture",title:"Fixture"},authors:[{name:"Creator"}]};
+    return JSON.stringify({statusCode:status,body:JSON.stringify(payload)});
+  }}};
+  const adapter=createComickCatalogAdapter();
+  const result=await adapter.lookup({titles:["Fixture"],requestedLanguage:"pt-br"});
+  assert.deepEqual(result.items[0].authors,["Creator"]);
+  const chapterPage=await adapter.chapters({binding:{externalWorkId:"comick:fixture",facetId:"pt-br"}});
+  assert.equal(chapterPage.items.length,1);
+  assert.equal(chapterPage.nextCursor,null);
+  assert.equal(calls.length,3);
+  assert(calls.every(call=>new URL(call.url).origin==="https://api.comick.dev"));
+  assert.equal(new URL(calls[0].url).searchParams.get("media_type"),"manga");
+  status=403;
+  await assert.rejects(adapter.lookup({titles:["Fixture"],requestedLanguage:"pt-br"}),/HTTP 403/);
+  assert.equal(calls.length,4,"no retry of a refused request");
+  const transport=createComickCatalogHttpTransport();
+  await assert.rejects(transport("POST","/v1.0/search"),/unsupported method/);
+  await assert.rejects(transport("GET","/v1.0/comic/../secret"),/unsupported endpoint/);
+  assert.equal(calls.length,4);
+} finally {
+  globalThis.tsuzuki=previousHost;
+}
+
 console.log("MANGAALL_COMICK_PUBLIC_SEARCH=PASS");
