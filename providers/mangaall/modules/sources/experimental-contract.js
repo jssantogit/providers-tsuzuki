@@ -33,6 +33,13 @@ function unique(values) {
   if (!Array.isArray(values)) return [];
   return [...new Set(values.map(value => safeText(value, 160)).filter(Boolean))].slice(0, 20);
 }
+// Do not truncate an author list into misleading positive/negative identity evidence.
+// Host accepts at most eight names of 128 characters.
+function hostAuthors(values) {
+  if (!Array.isArray(values)) return [];
+  const names = [...new Set(values.map(value => typeof value === "string" ? value.trim() : ""))];
+  return names.length <= 8 && names.every(name => name.length > 0 && name.length <= 128) ? names : [];
+}
 export function createExperimentalCatalogAdapter(source, transport) {
   if (!Object.hasOwn(LANGUAGES, source) || typeof transport?.lookup !== "function" ||
       typeof transport?.chapters !== "function") throw Error("MangaAll invalid experimental transport");
@@ -50,7 +57,7 @@ export function createExperimentalCatalogAdapter(source, transport) {
         // The requested facet is not automatically an attested release language.
         if (row.language != null && row.language !== language) throw Error("MangaAll invalid API response");
         return { externalWorkId: source + ":" + id, title, aliases: unique(row.aliases),
-          authors: unique(row.authors), language: row.language ?? null };
+          authors: hostAuthors(row.authors), language: row.language ?? null };
       });
       return { items, nextCursor };
     },

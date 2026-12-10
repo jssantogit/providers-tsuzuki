@@ -52,7 +52,7 @@ function aliases(record) {
 function authors(record) {
   if (record.author == null) return [];
   if (!Array.isArray(record.author)) throw Error("MangaAll invalid API response");
-  return [...new Set(record.author.map(x => safeText(x?.name,160)).filter(Boolean))].slice(0,20);
+  return hostAuthors(record.author.map(x => x?.name));
 }
 function exactPagination(data,page,limit) {
   const paging = data?.pagination;
@@ -67,11 +67,18 @@ function exactPagination(data,page,limit) {
   }
   return page < last ? String(page+1) : null;
 }
+// Do not truncate an author list into misleading positive/negative identity evidence.
+// Host accepts at most eight names of 128 characters.
+function hostAuthors(values) {
+  if (!Array.isArray(values)) return [];
+  const names = [...new Set(values.map(value => typeof value === "string" ? value.trim() : ""))];
+  return names.length <= 8 && names.every(name => name.length > 0 && name.length <= 128) ? names : [];
+}
 function detailTransportFailure(error) {
   const match = /^MangaAll HTTP ([1-5][0-9]{2})$/.exec(error?.message || "");
   const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : match ? Number(match[1]) : null;
-  if (status === null || !(status === 408 || status === 429 || status === 401 || status === 403 || status >= 500)) return null;
-  return { restricted: [401,403,429].includes(status) };
+  if (status === null || !(status === 408 || status === 429 || status === 401 || status === 403 || (status >= 500 && status <= 599))) return null;
+  return { status, restricted: [401,403,429].includes(status) };
 }
 export function createMangaBallAdapter(api, { allowPages = false } = {}) {
   if (typeof api !== "function") throw Error("MangaBall transport required");
@@ -147,7 +154,10 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
           const failure=detailTransportFailure(error);
           if(!failure) throw error;
           detailRestricted=failure.restricted;
-          if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) item.detailOutcome="DETAIL_FAILED";
+          if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) {
+            item.detailOutcome="DETAIL_FAILED";
+            item.detailHttpStatus=failure.status;
+          }
           items.push(item);
           continue;
         }
@@ -171,7 +181,7 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
             const failure=detailTransportFailure(error);
             if(!failure) throw error;
             detailRestricted=failure.restricted;
-            // Coverage remains unknown: never publish a complete empty inventory.
+            item.coverageOutcome="FAILED";
             items.push(item);
             continue;
           }

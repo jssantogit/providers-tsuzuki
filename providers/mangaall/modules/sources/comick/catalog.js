@@ -21,11 +21,18 @@ function textList(rows, field) {
   if (!Array.isArray(rows)) return [];
   return [...new Set(rows.map(row => safeText(row?.[field])).filter(Boolean))].slice(0,32);
 }
+// Do not truncate an author list into misleading positive/negative identity evidence.
+// Host accepts at most eight names of 128 characters.
+function hostAuthors(values) {
+  if (!Array.isArray(values)) return [];
+  const names = [...new Set(values.map(value => typeof value === "string" ? value.trim() : ""))];
+  return names.length <= 8 && names.every(name => name.length > 0 && name.length <= 128) ? names : [];
+}
 function detailTransportFailure(error) {
   const match = /^MangaAll HTTP ([1-5][0-9]{2})$/.exec(error?.message || "");
   const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : match ? Number(match[1]) : null;
-  if (status === null || !(status === 408 || status === 429 || status === 401 || status === 403 || status >= 500)) return null;
-  return { restricted: [401,403,429].includes(status) };
+  if (status === null || !(status === 408 || status === 429 || status === 401 || status === 403 || (status >= 500 && status <= 599))) return null;
+  return { status, restricted: [401,403,429].includes(status) };
 }
 export function createComickCatalogAdapter(api) {
   if (typeof api !== "function") throw Error("Comick catalog transport required");
@@ -64,7 +71,7 @@ export function createComickCatalogAdapter(api) {
         const failure = detailTransportFailure(error);
         if (!failure) throw error;
         detailRestricted = failure.restricted;
-        items.push({ ...candidate, detailOutcome:"DETAIL_FAILED" });
+        items.push({ ...candidate, detailOutcome:"DETAIL_FAILED", detailHttpStatus:failure.status });
         continue;
       }
       if (details?.comic?.hid !== hid) throw Error("MangaAll invalid API response");
@@ -74,7 +81,7 @@ export function createComickCatalogAdapter(api) {
       items.push({
         externalWorkId:SOURCE+":"+hid,title:verifiedTitle,
         aliases:[...new Set([name,...textList(details.comic.md_titles,"title")])].filter(x=>x!==verifiedTitle).slice(0,32),
-        authors:textList(details.authors,"name"),
+        authors:hostAuthors(Array.isArray(details.authors)?details.authors.map(row=>row?.name):[]),
         url:"https://comick.dev/comic/"+slug,language:null,
         // Verified detail identifies metadata only; never grants Reader access.
         detailOutcome:textList(details.comic.md_titles,"title").length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES",
