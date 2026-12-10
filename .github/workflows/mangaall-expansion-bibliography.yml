@@ -1,0 +1,33 @@
+name: MangaALL expansion bibliography candidates
+on:
+  push:
+    branches: ['probe/mangaall-expansion-preflight-20261210']
+    paths:
+      - '.github/workflows/mangaall-expansion-bibliography.yml'
+      - 'tooling/mangaall_expansion_bibliography.py'
+      - 'tooling/mangaall_expansion_corpus.json'
+permissions:
+  contents: read
+jobs:
+  bibliography:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [mal, kitsu]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate corpus and parser
+        run: python3 tooling/mangaall_expansion_bibliography.py --self-test
+      - name: Collect candidates with conservative request interval
+        run: python3 tooling/mangaall_expansion_bibliography.py ${{ matrix.source }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mangaall-bibliography-${{ matrix.source }}
+          path: bibliography-${{ matrix.source }}.json
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,611 @@
+{
+  "status": "unverified_bibliographic_candidates_only",
+  "languages": [
+    "pt-BR",
+    "pt-PT",
+    "en",
+    "es"
+  ],
+  "works": [
+    {
+      "id": "manga-01",
+      "title": "Firefly Wedding",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-02",
+      "title": "How Do We Relationship?",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-03",
+      "title": "Boruto: Two Blue Vortex",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-04",
+      "title": "Jujutsu Kaisen Modulo",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-05",
+      "title": "Akane-banashi",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-06",
+      "title": "Witch Hat Atelier",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-07",
+      "title": "Blue Period",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-08",
+      "title": "Skip and Loafer",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-09",
+      "title": "A Sign of Affection",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-10",
+      "title": "Insomniacs After School",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-11",
+      "title": "The Summer Hikaru Died",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-12",
+      "title": "Land of the Lustrous",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-13",
+      "title": "Girls' Last Tour",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-14",
+      "title": "A Bride's Story",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-15",
+      "title": "Delicious in Dungeon",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-16",
+      "title": "Yotsuba&!",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-17",
+      "title": "Chihayafuru",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-18",
+      "title": "Hinamatsuri",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-19",
+      "title": "Golden Kamuy",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-20",
+      "title": "The Fable",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-21",
+      "title": "Dorohedoro",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-22",
+      "title": "Space Brothers",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-23",
+      "title": "Medalist",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-24",
+      "title": "The Fragrant Flower Blooms with Dignity",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-25",
+      "title": "Smoking Behind the Supermarket with You",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-26",
+      "title": "The Apothecary Diaries",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-27",
+      "title": "Frieren: Beyond Journey's End",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-28",
+      "title": "Barakamon",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-29",
+      "title": "March Comes in Like a Lion",
+      "stratum": "manga"
+    },
+    {
+      "id": "manga-30",
+      "title": "Attack on Titan",
+      "stratum": "manga"
+    },
+    {
+      "id": "manhwa-01",
+      "title": "Solo Leveling",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-02",
+      "title": "Solo Leveling: Ragnarok",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-03",
+      "title": "Omniscient Reader",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-04",
+      "title": "Latna Saga: Survival of a Sword King",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-05",
+      "title": "The Player Who Can't Level Up",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-06",
+      "title": "Player",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-07",
+      "title": "Infinite Mage",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-08",
+      "title": "Eleceed",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-09",
+      "title": "The Legend of the Northern Blade",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-10",
+      "title": "The Greatest Estate Developer",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-11",
+      "title": "Pick Me Up, Infinite Gacha",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-12",
+      "title": "SSS-Class Revival Hunter",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-13",
+      "title": "Nano Machine",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-14",
+      "title": "Return of the Blossoming Blade",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-15",
+      "title": "The World After the Fall",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-16",
+      "title": "Dungeon Reset",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-17",
+      "title": "The Boxer",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-18",
+      "title": "The Horizon",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-19",
+      "title": "Bastard",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-20",
+      "title": "Sweet Home",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-21",
+      "title": "Her Tale of Shim Chong",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-22",
+      "title": "The Broken Ring: This Marriage Will Fail Anyway",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-23",
+      "title": "Elixir of the Sun",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-24",
+      "title": "Daytime Star",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-25",
+      "title": "Positively Yours",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-26",
+      "title": "Maybe Meant to Be",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-27",
+      "title": "A Stepmother's Märchen",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-28",
+      "title": "The Golden-Haired Summoner",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-29",
+      "title": "The Spark in Your Eyes",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhwa-30",
+      "title": "The Sound of Your Heart",
+      "stratum": "manhwa"
+    },
+    {
+      "id": "manhua-01",
+      "title": "Blades of the Guardians",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-02",
+      "title": "Song of the Long March",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-03",
+      "title": "Tamen De Gushi",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-04",
+      "title": "19 Days",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-05",
+      "title": "Here U Are",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-06",
+      "title": "The King's Avatar",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-07",
+      "title": "The Ravages of Time",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-08",
+      "title": "Feng Shen Ji",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-09",
+      "title": "Tales of Demons and Gods",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-10",
+      "title": "Battle Through the Heavens",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-11",
+      "title": "Martial Peak",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-12",
+      "title": "Magic Emperor",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-13",
+      "title": "Apotheosis",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-14",
+      "title": "The Ultimate of All Ages",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-15",
+      "title": "All Hail the Sect Leader",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-16",
+      "title": "I Am the Fated Villain",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-17",
+      "title": "The Great Ruler",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-18",
+      "title": "Wu Dong Qian Kun",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-19",
+      "title": "Soul Land",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-20",
+      "title": "Soul Land II: The Unrivaled Tang Sect",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-21",
+      "title": "The Daily Life of the Immortal King",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-22",
+      "title": "The Outcast",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-23",
+      "title": "The Legend of Luo Xiaohei: Lanxi Zhen",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-24",
+      "title": "Once Upon a Time in Spirit Sword Mountain",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-25",
+      "title": "Cultivator Against Hero Society",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-26",
+      "title": "I'm an Evil God",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-27",
+      "title": "The Portal of Wonderland",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-28",
+      "title": "Star Martial God Technique",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-29",
+      "title": "My Wife Is a Demon Queen",
+      "stratum": "manhua"
+    },
+    {
+      "id": "manhua-30",
+      "title": "Absolute Resonance",
+      "stratum": "manhua"
+    },
+    {
+      "id": "international_webcomic-01",
+      "title": "unOrdinary",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-02",
+      "title": "Hand Jumper",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-03",
+      "title": "The Beginning After the End",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-04",
+      "title": "Lore Olympus",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-05",
+      "title": "Hooky",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-06",
+      "title": "Cursed Princess Club",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-07",
+      "title": "Gourmet Hound",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-08",
+      "title": "Castle Swimmer",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-09",
+      "title": "Purple Hyacinth",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-10",
+      "title": "The Witch and the Bull",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-11",
+      "title": "Space Boy",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-12",
+      "title": "Lackadaisy",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-13",
+      "title": "Ava's Demon",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-14",
+      "title": "The Last Dimension",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-15",
+      "title": "Nevermore",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-16",
+      "title": "School Bus Graveyard",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-17",
+      "title": "Homesick",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-18",
+      "title": "The Croaking",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-19",
+      "title": "The Blind Prince",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-20",
+      "title": "Suitor Armor",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-21",
+      "title": "Muted",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-22",
+      "title": "Love Advice from the Great Duke of Hell",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-23",
+      "title": "Brass & Sass",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-24",
+      "title": "The Kiss Bet",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-25",
+      "title": "Not So Shoujo Love Story",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-26",
+      "title": "The Four of Them",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-27",
+      "title": "Marionetta",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-28",
+      "title": "High Class Homos",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-29",
+      "title": "The Dummy's Dummy",
+      "stratum": "international_webcomic"
+    },
+    {
+      "id": "international_webcomic-30",
+      "title": "Stagtown",
+      "stratum": "international_webcomic"
+    }
+  ]
+}
