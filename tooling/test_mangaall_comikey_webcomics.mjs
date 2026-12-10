@@ -110,6 +110,18 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   });
   const collected=await paginated.chapters({binding});
   check(pagesSeen.join(",")==="1,2"&&collected.items.length===2&&collected.items[0].rawNumber===1,"multi-page free inventory, earliest first");
+  let previewCalls=0;
+  const previewOnly=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};
+    if(route==="info")return {book_id:work,name:"Fixture",author:"Author"};
+    if(route==="chapter/list"){
+      previewCalls++;
+      return {list:[{chapter_id:paid,index:2,name:"Chapter 2",is_pay:true}],pagination:{next:true}};
+    }
+    throw Error("unexpected route");
+  });
+  const unknown=await previewOnly.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
+  check(previewCalls===1&&unknown.items[0].coverageOutcome==="UNKNOWN"&&unknown.items[0].coverageObservedCount===undefined,"partial locked preview is not complete-empty");
   const repeated=createWebcomicsAdapter(async()=>({list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}],pagination:{next:true}}));
   await rejects(()=>repeated.chapters({binding}),/invalid API response/);
   return count;
