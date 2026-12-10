@@ -32,11 +32,11 @@ function bookLink(site,value) {
   if(!match)throw Error("MangaAll invalid API response");
   return {site,slug:match[1],id:match[2],url:origin+"/comics/"+match[1]+"/"+match[2]+"/"};
 }
-async function publicEpisodes({id,lang}) {
+async function publicEpisodes({id,lang,site}) {
   const url=GUNDAM+"/comic.public/"+id+"/episodes?language="+encodeURIComponent(lang);
   const response=await globalThis.tsuzuki.http.request("GET",url,JSON.stringify({
-    Accept:"application/json",Origin:"https://comikey.com",
-    Referer:"https://comikey.com/",
+    Accept:"application/json",Origin:SITES[site],
+    Referer:SITES[site]+"/",
     "User-Agent":"Tsuzuki-MangaAll/0.1 (+https://github.com/jssantogit/providers-tsuzuki)",
   }));
   let envelope;
