@@ -3,32 +3,33 @@
 // The native Host must provide ordinary HTML parsing and official reader
 // access; this module does not read app-check tokens or protected manifests.
 import { safeText, chapterNumber, dateMillis } from "../mangadot/modules/http.js";
+import { publicComikeySearch, publicComikeyDetail } from "./public-html.js";
 
 const SOURCE="comikey";
 const SITES=Object.freeze({br:"https://br.comikey.com",global:"https://comikey.com"});
 const LANG=Object.freeze({"pt-br":"pt-br",en:"en",es:"es"});
 const GUNDAM="https://gundam.comikey.net";
-const SLUG=/^[a-z0-9-]{1,150}$/;
+const SLUG=/^[a-z0-9-]{1,100}$/;
 const ID=/^[A-Za-z0-9_-]{1,64}$/;
 function facet(lang) {
   if(!Object.hasOwn(LANG,lang))throw Error("MangaAll unsupported language");
   return LANG[lang];
 }
-function workId(site,id) {
-  if(!Object.hasOwn(SITES,site)||typeof id!=="string"||!/^[0-9]{1,12}$/.test(id))
+function workId(site,id,slug) {
+  if(!Object.hasOwn(SITES,site)||typeof id!=="string"||!/^[0-9]{1,12}$/.test(id)||!SLUG.test(slug))
     throw Error("MangaAll invalid work ID");
-  return SOURCE+":"+site+":"+id;
+  return SOURCE+":"+site+":"+id+":"+slug;
 }
 function binding(input) {
   const lang=facet(input?.binding?.facetId);
-  const match=/^comikey:(br|global):([0-9]{1,12})$/.exec(input?.binding?.externalWorkId);
+  const match=/^comikey:(br|global):([0-9]{1,12}):([a-z0-9-]{1,100})$/.exec(input?.binding?.externalWorkId);
   if(!match||(match[1]==="br"&&lang!=="pt-br"))throw Error("MangaAll invalid work ID");
-  return {lang,site:match[1],id:match[2]};
+  return {lang,site:match[1],id:match[2],slug:match[3]};
 }
 function bookLink(site,value) {
   if(typeof value!=="string")throw Error("MangaAll invalid API response");
   const origin=SITES[site],path=value.startsWith(origin+"/")?value.slice(origin.length):value;
-  const match=/^\/comics\/([a-z0-9-]{1,150})\/([0-9]{1,12})\/?$/.exec(path);
+  const match=/^\/comics\/([a-z0-9-]{1,100})\/([0-9]{1,12})\/?$/.exec(path);
   if(!match)throw Error("MangaAll invalid API response");
   return {site,slug:match[1],id:match[2],url:origin+"/comics/"+match[1]+"/"+match[2]+"/"};
 }
@@ -48,7 +49,7 @@ async function publicEpisodes({id,lang,site}) {
   if(typeof envelope.body!=="string"||envelope.body.length>2*1024*1024)throw Error("MangaAll invalid response size");
   try{return JSON.parse(envelope.body)}catch{throw Error("MangaAll invalid JSON")}
 }
-export function createComikeyCatalogAdapter({searchDocument,detailDocument,episodes=publicEpisodes,now=()=>Date.now()}={}) {
+export function createComikeyCatalogAdapter({searchDocument=publicComikeySearch,detailDocument=publicComikeyDetail,episodes=publicEpisodes,now=()=>Date.now()}={}) {
   // Host-supplied parsers may read public HTML or normal authenticated
   // catalog documents; no credentials or sensitive session data are passed.
   async function lookup(input) {
@@ -60,11 +61,25 @@ export function createComikeyCatalogAdapter({searchDocument,detailDocument,episo
     if(!Array.isArray(result?.items)||result.items.length>200||typeof result.hasNext!=="boolean"||
       (result.hasNext&&!result.items.length))throw Error("MangaAll invalid API response");
     const seen=new Set(),items=[];
+    let details=0;
     for(const row of result.items) {
-      const link=bookLink(site,row?.url),title=safeText(row?.title,160),externalWorkId=workId(site,link.id);
-      if(!title||seen.has(externalWorkId))throw Error("MangaAll invalid API response");
-      seen.add(externalWorkId);
-      items.push({externalWorkId,title,language:null,url:link.url});
+      const link=bookLink(site,row?.url),title=safeText(row?.title,160),externalWorkId=workId(site,link.id,link.slug);
+      if(!title||seen.has(link.id))throw Error("MangaAll invalid API response");
+      seen.add(link.id);
+      const item={externalWorkId,title,language:null,url:link.url};
+      if(details<2&&title.normalize("NFKC").toLowerCase()===q.normalize("NFKC").toLowerCase()) {
+        details++;
+        try {
+          const detail=await detailDocument({site,lang,id:link.id,slug:link.slug});
+          const canonical=bookLink(site,detail?.link);
+          if(canonical.id!==link.id||!safeText(detail.name,160))throw Error("MangaAll invalid API response");
+          item.title=safeText(detail.name,160);
+          item.aliases=item.title===title?[]:[title];
+          item.authors=[...new Set((Array.isArray(detail.author)?detail.author:[]).map(a=>safeText(a?.name,128)).filter(Boolean))].slice(0,8);
+          item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
+        } catch {item.detailOutcome="DETAIL_FAILED";}
+      }
+      items.push(item);
     }
     if(page===64&&result.hasNext)throw Error("MangaAll lookup cursor budget exhausted");
     return {items,nextCursor:result.hasNext?String(page+1):null};
@@ -99,7 +114,7 @@ export function createComikeyCatalogAdapter({searchDocument,detailDocument,episo
     let h=2166136261;
     const serialized=JSON.stringify(rows);
     for(let i=0;i<serialized.length;i++)h=Math.imul(h^serialized.charCodeAt(i),16777619);
-    const prefix="c1:"+b.site+":"+b.id+":"+b.lang+":"+(h>>>0).toString(16)+":";
+    const prefix="c2:"+b.site+":"+b.id+":"+b.lang+":"+(h>>>0).toString(16)+":";
     let offset=0;
     if(input.cursor!=null) {
       if(typeof input.cursor!=="string"||!input.cursor.startsWith(prefix))throw Error("MangaAll inventory changed");
