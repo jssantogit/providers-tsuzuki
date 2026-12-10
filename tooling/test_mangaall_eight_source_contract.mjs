@@ -48,4 +48,36 @@ const bad=createExperimentalCatalogAdapter("onisaga",{
 });
 await assert.rejects(bad.chapters({binding:{externalWorkId:"onisaga:a",facetId:"pt-br"}}),/invalid API response/);
 assert.equal((await createMangaAllReading(adapters).lookup({titles:["Fixture"],requestedLanguage:"en"})).items.length,3);
+
+// Reader delivery is a distinct stage; a source lookup is not proof of pages.
+const deliveryEvents=[];
+let mode="ok";
+const delivery=createMangaAllReading({atsumaru:{
+  async lookup(){throw Error("unexpected lookup")},
+  async chapters(){return {items:mode==="invalid"?null:[{providerChapterId:"atsumaru:a:1",language:"en"}],nextCursor:null}},
+  async pages(){
+    if(mode==="blocked")throw Object.assign(Error("private upstream message"),{httpStatus:403});
+    return {type:"page_list",pages:mode==="invalid"?[]:[{url:"https://example.invalid/1"},{url:"https://example.invalid/2"}]};
+  },
+}},["atsumaru"],event=>deliveryEvents.push(event));
+const atsuBinding={externalWorkId:"atsumaru:a",facetId:"en"};
+assert.deepEqual(await delivery.lookup({titles:["Fixture"],requestedLanguage:"pt-br"}),{items:[],nextCursor:null});
+assert.equal(deliveryEvents.pop().outcome,"unsupported_language");
+const input={binding:atsuBinding,providerChapterId:"atsumaru:a:1"};
+assert.equal((await delivery.pages(input)).pages.length,2);
+assert.deepEqual(deliveryEvents.map(x=>[x.stage,x.outcome]),[["pages","started"],["pages","received"]]);
+assert.equal(deliveryEvents.at(-1).published,2);
+deliveryEvents.length=0;
+mode="blocked";
+await assert.rejects(delivery.pages(input),/private upstream message/);
+assert.equal(deliveryEvents.at(-1).httpStatus,403);
+assert(!JSON.stringify(deliveryEvents).includes("private upstream message"));
+mode="invalid";
+await assert.rejects(delivery.pages(input),/invalid source pages/);
+assert.equal(deliveryEvents.at(-1).code,"INVALID_RESPONSE");
+await assert.rejects(delivery.chapters(input),/invalid chapter response/);
+assert.equal(deliveryEvents.at(-1).stage,"chapters");
+assert.equal(deliveryEvents.at(-1).code,"INVALID_RESPONSE");
+assert.equal(deliveryEvents.at(-1).outcome,"failed");
+
 console.log("EIGHT_SOURCE_CONTRACT fixture assertions passed; no live authorization or page delivery");
