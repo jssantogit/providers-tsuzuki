@@ -595,16 +595,19 @@ async function pages(input) {
   if (reportedWorkIds.some((id) => String(id) !== externalWorkId)) {
     throw new Error("MangaFire pages work identity mismatch");
   }
-  const pageItems = data.pages ?? [];
-  const result = pageItems
-    .map((item) => cleanText(item?.url))
-    .filter(Boolean)
-    .map((url) => ({
-      url,
-      headers: { Referer: BASE_URL },
-    }));
-
-  if (result.length === 0) throw new Error("MangaFire returned no readable pages");
+  const pageItems = data.pages;
+  if (!Array.isArray(pageItems) || pageItems.length === 0 || pageItems.length > 5000) {
+    throw new Error("MangaFire returned no readable pages");
+  }
+  const seen = new Set();
+  const result = pageItems.map((item) => {
+    const url = cleanText(item?.url);
+    // Reject the whole malformed manifest rather than silently dropping a
+    // missing page and shifting the Reader's page indices.
+    if (!url || seen.has(url)) throw new Error("MangaAll invalid page metadata");
+    seen.add(url);
+    return { url, headers: { Referer: BASE_URL } };
+  });
   return { type: "page_list", pages: result };
 }
 
