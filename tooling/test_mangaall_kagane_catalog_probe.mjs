@@ -36,4 +36,7 @@ assert.equal(JSON.stringify(dns).includes("private"), false);
 const partial = await run({...adapter, lookup: async () => ({items: [hit], nextCursor: "2"})});
 assert.equal(partial.outcome, "lookup_incomplete_or_no_match");
 assert.equal(chapters, 1);
+const absent = await run({...adapter, lookup: async () => ({items: [], nextCursor: null})});
+assert.equal(absent.outcome, "lookup_incomplete_or_no_match");
+assert.equal(chapters, 1);
 console.log("MANGAALL_KAGANE_CATALOG_PROBE=PASS");
