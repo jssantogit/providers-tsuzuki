@@ -37,8 +37,8 @@ function bytes(value) {
 function imageUrl(raw) {
   if (typeof raw !== "string" || !raw || raw.length > 2048 || /[\\\x00-\x20?#]/u.test(raw) ||
       /%(?:2e|2f|5c)/i.test(raw)) throw Error("MangaAll untrusted image origin");
-  const url = raw.startsWith("/static/") ? CDN + raw : raw;
-  if (!url.startsWith(CDN + "/static/") || url.split("/").some(s => s === "." || s === "..")) {
+  const url = raw.startsWith("//cdn.atsu.moe/static/") ? "https:" + raw : raw.startsWith("/static/") ? CDN + raw : raw;
+  if (!url.startsWith(CDN + "/static/") || url.split("/").some(s => s === "." || s === "..") || url.endsWith("/")) {
     throw Error("MangaAll untrusted image origin");
   }
   return url;
@@ -124,20 +124,22 @@ export function createAtsumaruAdapter(api = makeClient(ORIGIN, [
     // Prove membership against the source inventory rather than assuming a
     // chapter ID belongs to the requested work.
     if (!(await inventory(work)).some(row=>row.providerChapterId===input.providerChapterId)) throw Error("MangaAll chapter work mismatch");
-    const data=await api("GET","/api/read/chapter",[["mangaId",work],["chapterId",chapter]]);
+    const referer=ORIGIN+"/read/"+work+"/"+chapter;
+    const data=await api("GET","/api/read/chapter",[["mangaId",work],["chapterId",chapter]],null,referer);
     const record=data?.readChapter;
-    if (!record || (record.id!=null&&record.id!==chapter) || !Array.isArray(record.pages) ||
+    if (!record || (record.id!=null&&record.id!==chapter) || (record.mangaId!=null&&record.mangaId!==work) ||
+        (record.language!=null&&record.language!=="en") || !Array.isArray(record.pages) ||
         !record.pages.length || record.pages.length>5000) throw Error("MangaAll invalid API response");
     const numbers=new Set(), urls=new Set();
     const rows=record.pages.map(row=>{
-      const n=Number(row?.number), url=imageUrl(row?.image);
+      const n=typeof row?.number==="number" || (typeof row?.number==="string" && /^\d+$/.test(row.number)) ? Number(row.number) : NaN, url=imageUrl(row?.image);
       if (!Number.isInteger(n)||n<0||numbers.has(n)||urls.has(url)) throw Error("MangaAll invalid page metadata");
       numbers.add(n);urls.add(url);return {n,url};
     }).sort((a,b)=>a.n-b.n);
     if (rows.some((row,i)=>row.n!==rows[0].n+i)) throw Error("MangaAll invalid page metadata");
-    const result=rows.map(row=>({url:row.url,headers:{Referer:ORIGIN+"/"}}));
+    const result=rows.map(row=>({url:row.url,headers:{Referer:referer}}));
     if (bytes(JSON.stringify(result))>BYTE_LIMIT) throw Error("MangaAll invalid response size");
     return {type:"page_list",pages:result};
   }
-  return Object.freeze({lookup,chapters,pages});
+  return Object.freeze({lookup,chapters,pages,readingReady:true});
 }
