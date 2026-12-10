@@ -1,7 +1,7 @@
 // Research adapter for official Comick catalog metadata only.
-// Reference contract: comick.dev/docs; catalog explorer must be verified
-// before wiring a live transport. No mirrors, OAuth or reader permission.
-import { safeText, sourceId, chapterNumber, dateMillis } from "../mangadot/modules/http.js";
+// Reference contract: comick.dev/docs. Direct catalog transport candidate;
+// explorer schema and Reader delivery are not verified. No mirrors or OAuth.
+import { makeClient, safeText, sourceId, chapterNumber, dateMillis } from "../mangadot/modules/http.js";
 import { lookupTitleMatches } from "../../router.js";
 const SOURCE = "comick";
 const LANGS = new Set(["en","pt-br","pt","es"]);
@@ -34,7 +34,23 @@ function detailTransportFailure(error) {
   if (status === null || !(status === 408 || status === 429 || status === 401 || status === 403 || (status >= 500 && status <= 599))) return null;
   return { status, restricted: [401,403,429].includes(status) };
 }
-export function createComickCatalogAdapter(api) {
+// Candidate catalog route mapping. The public search path is documented;
+// detail and inventory DTOs remain subject to verification against the
+// current Catalog API explorer. No alternate hosts or automatic retries.
+export function createComickCatalogHttpTransport() {
+  const request = makeClient("https://api.comick.dev", [
+    "/v1.0/search",
+    /^\/v1\.0\/comic\/[A-Za-z0-9_-]{1,128}(?:\/chapters)?$/,
+  ]);
+  return async function api(method, pathname, query = []) {
+    if (method !== "GET") throw Error("MangaAll unsupported method");
+    if (pathname === "/v1.0/search/") {
+      return request(method, "/v1.0/search", [...query, ["media_type", "manga"]]);
+    }
+    return request(method, pathname, query);
+  };
+}
+export function createComickCatalogAdapter(api = createComickCatalogHttpTransport()) {
   if (typeof api !== "function") throw Error("Comick catalog transport required");
   async function lookup(input) {
     facet(input?.requestedLanguage);
