@@ -111,7 +111,7 @@ function classifyLookupFailure(error) {
   if (status !== null) {
     return { code: status === 403 ? "CHALLENGE_BLOCKED" : "HTTP_ERROR", status };
   }
-  if (/^MangaAll invalid (?:HTTP response|HTTP status|JSON|API response|response size|source lookup response|source candidate)$/.test(message)) {
+  if (/^MangaAll invalid (?:HTTP response|HTTP status|JSON|API response|response size|source lookup response|source candidate|chapter response|chapter language|chapter ID|source pages|page failure)$/.test(message)) {
     return { code: "INVALID_RESPONSE", status: null };
   }
   return { code: "UNCLASSIFIED_ERROR", status: null };
@@ -335,6 +335,9 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
       }));
       const successful = replies.filter((r) => !r.failure);
       if (!successful.length) {
+        // All sources may legitimately be excluded by the requested facet.
+        // Do not dereference failures[0] on an empty registry intersection.
+        if (!replies.length && !deferred) return { items: [], nextCursor: null };
         const prior = deferred ? [{
           error: { code: deferred.failure.lookupFailureCode, status: deferred.failure.lookupHttpStatus ?? null },
         }] : [];
@@ -456,69 +459,83 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
         : input;
       const started = Date.now();
       await emit({ stage: "chapters", source, language, outcome: "started", resumed: input.cursor != null });
-      let page;
-      try { page = await adapter.chapters(request); } catch (error) {
+      try {
+        const page = await adapter.chapters(request);
+        if (!Array.isArray(page?.items) || page.items.length > 16000) {
+          throw new Error("MangaAll invalid chapter response");
+        }
+        const validLanguageItems = page.items.filter((chapter) => {
+          // Unknown is kept UNKNOWN, not silently assigned to the requested facet.
+          const declared = chapter?.language;
+          if (declared == null) return true;
+          if (typeof declared !== "string") throw new Error("MangaAll invalid chapter language");
+          return declared.toLowerCase() === language;
+        });
+        // A nonempty upstream page containing only chapters from another language
+        // is a source contract failure, NOT a complete-empty snapshot. Publishing
+        // the latter could erase existing canonical evidence or hide real chapters.
+        if (page.items.length > 0 && validLanguageItems.length === 0) {
+          throw new Error("MangaAll chapter language mismatch");
+        }
+        const items = validLanguageItems.map((chapter) => {
+          const id = chapter?.providerChapterId;
+          if (typeof id !== "string" || !id.length) throw new Error("MangaAll invalid chapter ID");
+          if (source === "mangafire") {
+            if (!FIRE_ID.test(id)) throw new Error("MangaAll invalid chapter ID");
+            return { ...chapter, providerChapterId: "mangafire:" + id };
+          }
+          requireChapterId(source, id);
+          return chapter;
+        });
+        await emit({ stage: "chapters", source, language, outcome: "received", received: page.items.length,
+          published: items.length, filtered: page.items.length - items.length, terminal: page.nextCursor == null,
+          elapsedMs: Math.max(0, Date.now() - started) });
+        return { ...page, items };
+      } catch (error) {
         const failure = classifyLookupFailure(error);
         await emit({ stage: "chapters", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
           elapsedMs: Math.max(0, Date.now() - started) });
         throw error;
       }
-      if (!Array.isArray(page?.items) || page.items.length > 16000) {
-        throw new Error("MangaAll invalid chapter response");
-      }
-      const validLanguageItems = page.items.filter((chapter) => {
-        // Unknown is kept UNKNOWN, not silently assigned to the requested facet.
-        const declared = chapter?.language;
-        if (declared == null) return true;
-        if (typeof declared !== "string") throw new Error("MangaAll invalid chapter language");
-        return declared.toLowerCase() === language;
-      });
-      // A nonempty upstream page containing only chapters from another language
-      // is a source contract failure, NOT a complete-empty snapshot. Publishing
-      // the latter could erase existing canonical evidence or hide real chapters.
-      if (page.items.length > 0 && validLanguageItems.length === 0) {
-        throw new Error("MangaAll chapter language mismatch");
-      }
-      const items = validLanguageItems.map((chapter) => {
-        const id = chapter?.providerChapterId;
-        if (typeof id !== "string" || !id.length) throw new Error("MangaAll invalid chapter ID");
-        if (source === "mangafire") {
-          if (!FIRE_ID.test(id)) throw new Error("MangaAll invalid chapter ID");
-          return { ...chapter, providerChapterId: "mangafire:" + id };
-        }
-        requireChapterId(source, id);
-        return chapter;
-      });
-      await emit({ stage: "chapters", source, language, outcome: "received", received: page.items.length,
-        published: items.length, filtered: page.items.length - items.length, terminal: page.nextCursor == null,
-        elapsedMs: Math.max(0, Date.now() - started) });
-      return { ...page, items };
     },
     async pages(input) {
       const { source, localId } = sourceForWork(input?.binding, sourceIds);
-      requireLanguage(input.binding, source);
+      const language = requireLanguage(input.binding, source);
       const chapterId = requireChapterId(source, input?.providerChapterId);
-      const adapter = sourceAdapter(adapters, source);
-      if (typeof adapter.pages !== "function") {
-        throw new Error("MangaAll pages not available for source");
-      }
-      const request = source === "mangafire"
-        ? { ...input, binding: { ...input.binding, externalWorkId: localId }, providerChapterId: chapterId }
-        : input;
-      const response = await adapter.pages(request);
-      if (response?.type === "page_failure") {
-        if (source !== "mangadex" ||
-            !MANGADEX_PAGE_FAILURE_STAGES.has(response.pageFailureStage) ||
-            Object.keys(response).some(key => key !== "type" && key !== "pageFailureStage")) {
-          throw new Error("MangaAll invalid page failure");
+      const started = Date.now();
+      await emit({ stage: "pages", source, language, outcome: "started" });
+      try {
+        const adapter = sourceAdapter(adapters, source);
+        if (typeof adapter.pages !== "function") {
+          throw new Error("MangaAll pages not available for source");
         }
-        return { type: "page_failure", pageFailureStage: response.pageFailureStage };
+        const request = source === "mangafire"
+          ? { ...input, binding: { ...input.binding, externalWorkId: localId }, providerChapterId: chapterId }
+          : input;
+        const response = await adapter.pages(request);
+        if (response?.type === "page_failure") {
+          if (source !== "mangadex" ||
+              !MANGADEX_PAGE_FAILURE_STAGES.has(response.pageFailureStage) ||
+              Object.keys(response).some(key => key !== "type" && key !== "pageFailureStage")) {
+            throw new Error("MangaAll invalid page failure");
+          }
+          await emit({ stage: "pages", source, language, outcome: "failed", pageFailureStage: response.pageFailureStage,
+            elapsedMs: Math.max(0, Date.now() - started) });
+          return { type: "page_failure", pageFailureStage: response.pageFailureStage };
+        }
+        if (response?.type !== "page_list" || !Array.isArray(response.pages) ||
+            response.pages.length === 0 || response.pages.length > 5000) {
+          throw new Error("MangaAll invalid source pages");
+        }
+        await emit({ stage: "pages", source, language, outcome: "received", received: response.pages.length,
+          published: response.pages.length, elapsedMs: Math.max(0, Date.now() - started) });
+        return response;
+      } catch (error) {
+        const failure = classifyLookupFailure(error);
+        await emit({ stage: "pages", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+          elapsedMs: Math.max(0, Date.now() - started) });
+        throw error;
       }
-      if (response?.type !== "page_list" || !Array.isArray(response.pages) ||
-          response.pages.length === 0 || response.pages.length > 5000) {
-        throw new Error("MangaAll invalid source pages");
-      }
-      return response;
     },
   });
 }
