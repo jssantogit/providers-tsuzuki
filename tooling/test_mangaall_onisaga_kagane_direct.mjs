@@ -1,0 +1,82 @@
+import path from "node:path";
+import {pathToFileURL} from "node:url";
+
+async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
+  const old=globalThis.tsuzuki;
+  let checks=0;
+  function check(ok, label) { if(!ok)throw Error(label); checks++; }
+  async function rejects(action,pattern) {
+    let error;
+    try {await action()} catch(e){error=e}
+    check(error && pattern.test(error.message),"expected rejection: "+pattern);
+  }
+  let calls=[],blocked=false,badPages=false,wrongLanguage=false;
+  const scopes=["en","pt-BR","pt","es"].map(language=>({language,streamId:"stream-"+language,editionId:"ed",readableUnits:1}));
+  const fields=["page_count","book_id","chapter_no","title","volume_no","sort_no","group_ix","released_at"];
+  globalThis.tsuzuki={http:{async request(method,url,headers,body){
+    const input=body?JSON.parse(body):null;
+    calls.push({method,url,input,headers:JSON.parse(headers)});
+    if(blocked)return JSON.stringify({statusCode:403,body:"{}"});
+    let value;
+    if(url.startsWith("https://onisaga.com/api/rpc/")){
+      check(method==="POST" && input?.json,"OniSaga RPC envelope");
+      const route=url.split("/api/rpc/")[1],q=input.json;
+      if(route==="catalog/browse")value={items:[{slug:"fixture",title:"Fixture"}],nextCursor:null};
+      else if(route==="catalog/detail")value={slug:q.slug,canonical_title:"Fixture",credits:[{role:"author",name:"Writer"}],reading:{workId:"work",languages:scopes,groups:[]}};
+      else if(route==="chapters/index")value={items:[{id:"unit",number:1,selection:{chapterId:"unit",candidates:[{id:"release",isReadable:true},{id:"locked",isReadable:false}]}}],nextCursor:null};
+      else if(route==="chapters/select")value={items:[{chapterId:"unit",candidates:[{id:"release",isReadable:true}]}]};
+      else if(route==="reader/bootstrap")value={manifest:{pages:[{ord:2,url:badPages?"https://foreign.invalid/2":"https://media.onisaga.com/2?e=9999999999"},{ord:1,url:"/1"}]}};
+      else throw Error("unexpected OniSaga route");
+      value={json:value};
+    }else if(url.startsWith("https://kagane.moe/api/v2/")){
+      if(url.includes("/search/series"))value={content:[{series_id:"series",title:"Fixture"}],last:true,total_elements:1,total_pages:1};
+      else if(url.includes("/books/index"))value={fields,count:2,groups:[{title:"Group"}],books:[[5,"book",1,"One",1,1,[0],100],[0,"locked",2,"Two",1,2,[],100]]};
+      else value={series_id:"series",title:"Fixture",translated_language:wrongLanguage?"pt":"pt-BR",series_staff:[{role:"author",name:"Writer"}]};
+    }else throw Error("unexpected URL");
+    return JSON.stringify({statusCode:200,body:JSON.stringify(value)});
+  }}};
+  try {
+    const oni=createOniSagaAdapter();
+    check(oni.readingReady===true,"OniSaga ready");
+    for(const [facet,upstream] of [["en","en"],["pt-br","pt-BR"],["pt","pt"],["es","es"]]){
+      const binding={externalWorkId:"onisaga:fixture",facetId:facet};
+      const found=await oni.lookup({titles:["Fixture"],requestedLanguage:facet});
+      check(found.items[0].authors[0]==="Writer","OniSaga authors");
+      check(calls.findLast(c=>c.url.endsWith("catalog/browse")).input.json.languages[0]===upstream,"OniSaga search language");
+      const chapter=(await oni.chapters({binding})).items;
+      check(chapter.length===1 && chapter[0].language===facet && chapter[0].rawNumber===1,"OniSaga readable releases only");
+      check(calls.findLast(c=>c.url.endsWith("chapters/index")).input.json.lang===upstream,"OniSaga chapter language");
+      const pages=await oni.pages({binding,providerChapterId:chapter[0].providerChapterId});
+      check(pages.pages[0].url==="https://onisaga.com/1" && pages.pages[1].url.startsWith("https://media.onisaga.com/2"),"OniSaga ordered page URLs");
+      check(calls.findLast(c=>c.url.endsWith("reader/bootstrap")).input.json.releaseId==="release","exact release");
+    }
+    const binding={externalWorkId:"onisaga:fixture",facetId:"pt-br"};
+    const count=calls.filter(c=>c.url.endsWith("reader/bootstrap")).length;
+    await rejects(()=>oni.pages({binding,providerChapterId:"onisaga:fixture:unit:locked"}),/work mismatch/);
+    check(calls.filter(c=>c.url.endsWith("reader/bootstrap")).length===count,"no bootstrap for foreign release");
+    badPages=true;
+    await rejects(()=>oni.pages({binding,providerChapterId:"onisaga:fixture:unit:release"}),/untrusted image origin/);
+    badPages=false;blocked=true;
+    const before=calls.length;
+    await rejects(()=>oni.lookup({titles:["Fixture"],requestedLanguage:"en"}),/HTTP 403/);
+    check(calls.length===before+1,"no retry on 403");
+    blocked=false;
+    const kag=createKaganeCatalogAdapter();
+    check(kag.readingReady===false,"Kagane must stay catalog-only");
+    const found=await kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br"});
+    check(found.items[0].authors[0]==="Writer","Kagane verified authors");
+    check(calls.findLast(c=>c.url.includes("/search/series")).input.content_lang[0]==="pt-BR","Kagane exact language");
+    const kb={externalWorkId:"kagane:series",facetId:"pt-br"};
+    const chapters=await kag.chapters({binding:kb});
+    check(chapters.items.length===1 && chapters.items[0].providerChapterId==="kagane:series:book","Kagane compact chapter index and nonzero pages");
+    check(chapters.items[0].scanlationGroup==="Group","Kagane group index");
+    wrongLanguage=true;
+    await rejects(()=>kag.chapters({binding:kb}),/language mismatch/);
+    await rejects(()=>kag.pages({binding:kb}),/transport unavailable/);
+  }finally{globalThis.tsuzuki=old}
+  return checks;
+}
+const root=process.argv[2]??"providers/mangaall";
+const {createOniSagaAdapter}=await import(pathToFileURL(path.join(root,"modules/sources/onisaga/main.js")).href);
+const {createKaganeCatalogAdapter}=await import(pathToFileURL(path.join(root,"modules/sources/kagane/catalog.js")).href);
+console.log("ONISAGA_KAGANE_DIRECT=PASS "+await runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter})+" checks; synthetic HTTP only");
