@@ -73,17 +73,30 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
       const item={externalWorkId:SOURCE+":"+work,title,aliases:names(Array.isArray(row.alternate_titles)?row.alternate_titles:[]),language:null};
       if(details<3 && [title,...item.aliases].some(n=>n.normalize("NFKC").toLowerCase()===input.titles[0].trim().normalize("NFKC").toLowerCase())) {
         details++;
-        const info=await detail(work);
-        if(info.translated_language!==lang) throw Error("MangaAll chapter language mismatch");
-        item.title=safeText(info.title,160);
-        item.aliases=names([title,...item.aliases,...(Array.isArray(info.series_alternate_titles)?info.series_alternate_titles.map(x=>x?.title):[])]).filter(x=>x!==item.title);
-        // Require explicit response identity before accepting independent credits.
-        if(info.series_id===work) {
-          const authors=[...new Set((Array.isArray(info.series_staff)?info.series_staff:[]).filter(x=>["author","story","original creator"].includes(safeText(x?.role).toLowerCase())).map(x=>typeof x.name==="string"?x.name.trim():""))];
-          item.authors=authors.length<=8&&authors.every(x=>x.length>0&&x.length<=128)?authors:[];
-          item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
+        try {
+          const info=await detail(work);
+          if(info.translated_language!==lang) continue;
+          const detailTitle=safeText(info.title,160);
+          const detailAliases=names(Array.isArray(info.series_alternate_titles)?info.series_alternate_titles.map(x=>x?.title):[]);
+          const normalize=value=>value.normalize("NFKC").trim().toLowerCase();
+          // Current upstream details DTO may omit series_id. In that case
+          // require the exact requested route AND overlap with the search hit.
+          const detailNames=new Set([detailTitle,...detailAliases].map(normalize));
+          if(![title,...item.aliases].some(value=>detailNames.has(normalize(value)))) {
+            item.detailOutcome="IDENTITY_MISMATCH";
+          } else {
+            item.title=detailTitle;
+            item.aliases=names([title,...item.aliases,...detailAliases]).filter(x=>x!==item.title);
+            const staff=Array.isArray(info.series_staff)?info.series_staff:[];
+            item.authors=names(staff.filter(x=>["author","story","original creator"].includes(safeText(x?.role,128).toLowerCase())).map(x=>x?.name),8,128);
+            item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
+            item.language=input.requestedLanguage;
+          }
+        } catch(error) {
+          item.detailOutcome="DETAIL_FAILED";
+          if(Number.isInteger(error?.httpStatus)&&error.httpStatus>=100&&error.httpStatus<=599)
+            item.detailHttpStatus=error.httpStatus;
         }
-        item.language=input.requestedLanguage;
       }
       items.push(item);
     }
@@ -121,12 +134,14 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
         rawNumber:number,...(validVolume===null?{}:{volume:validVolume}),title,language:facet,
         scanlationGroup:groups.join(", ").slice(0,160)||null,releaseDateMillis:date});
     }
-    return items;
+    // Stable numbering order; do not manufacture numbers from sort_no.
+    items.sort((a,b)=>(a.rawNumber??Infinity)-(b.rawNumber??Infinity)||a.providerChapterId.localeCompare(b.providerChapterId));
+    return {items,info};
   }
   async function chapters(input) {
     const work=id(sourceId(SOURCE,input?.binding?.externalWorkId));
     const facet=input.binding.facetId;
-    const items=await inventory(work,facet);
+    const {items}=await inventory(work,facet);
     const prefix="k1:"+work+":"+facet+":",generation=fingerprint(items);
     let offset=0;
     if(input.cursor!=null) {
@@ -158,12 +173,18 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
     const book=id(input.providerChapterId.slice(prefix.length));
     // A URL assembled from IDs is not enough: attest exact membership and
     // nonzero page inventory in the correct translated edition first.
-    const rows=await inventory(work,facet);
+    const {items:rows,info}=await inventory(work,facet);
     if(!rows.some(row=>row.providerChapterId===prefix+book))
       throw Error("MangaAll chapter work or language mismatch");
+    const slug=info.slug;
+    // Both bare-ID and slug-ID routes are represented by the public client.
+    // Never trust a URL or origin supplied by an upstream detail response.
+    if(slug!=null&&slug!==""&&(typeof slug!=="string"||!/^[A-Za-z0-9_-]{1,200}$/.test(slug)))
+      throw Error("MangaAll invalid API response");
+    const segment=slug?slug+"-"+work:work;
     return Object.freeze({
       type:"official_reader_url",
-      url:ORIGIN+"/series/"+work+"/reader/"+book,
+      url:ORIGIN+"/series/"+segment+"/reader/"+book,
     });
   }
   async function pages() { throw Error("Kagane Reader access transport unavailable"); }
