@@ -10,11 +10,17 @@ import { createMangaAllLookupV2Candidate } from "./modules/v2-candidate.js";
 import mangaDex from "./modules/sources/mangadex/main.js";
 import mangaDot from "./modules/sources/mangadot/future-main.js";
 import mangaFire from "./modules/sources/mangafire/main.js";
+import mangaBall from "./modules/sources/mangaball/main.js";
+import { createAtsumaruAdapter } from "./modules/sources/atsumaru/reading.js";
+
+const sourceIds = ["mangadex", "mangadot", "mangafire", "mangaball", "atsumaru"];
 
 export default {
   reading: withRouterTelemetry(observe => createMangaAllLookupV2Candidate({
     mangadex: mangaDex.reading,
     mangadot: mangaDot.reading,
     mangafire: mangaFire.reading,
-  }, undefined, observe)),
+    mangaball: mangaBall.reading,
+    atsumaru: createAtsumaruAdapter(),
+  }, sourceIds, observe)),
 };
