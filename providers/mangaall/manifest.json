@@ -45,7 +45,9 @@
         "https://*.poke-black-and-white.net",
         "https://*.red-and-blue.net",
         "https://atsu.moe",
-        "https://cdn.atsu.moe"
+        "https://cdn.atsu.moe",
+        "https://onisaga.com",
+        "https://media.onisaga.com"
       ],
       "localNetwork": false
     },
