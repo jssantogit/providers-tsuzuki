@@ -1,3 +1,4 @@
+import { assertUnifiedManifestContract } from "./mangaall_unified_manifest_contract.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -28,24 +29,7 @@ assert.equal(retirements.replacementProviderId, "app.tsuzuki.mangaall",
   "retirement must be paired with the unified MangaAll package");
 const unified = JSON.parse(fs.readFileSync("providers/mangaall/manifest.json", "utf8"));
 assert.equal(unified.id, retirements.replacementProviderId);
-assert.equal(unified.version.code, 10);
-assert.ok(
-  (unified.publication === "development" && unified.version.name === "0.5.5-dev") ||
-  (unified.publication === "release" && unified.version.name === "0.5.5"),
-  "only an unapproved staging branch may carry the code10 release manifest",
-);
-const code10LockPath = "review/mangaall-code10/approved-artifact.json";
-assert.equal(fs.existsSync(code10LockPath), unified.publication === "release",
-  "release manifest must be separately reviewed and tied to code10 approval");
-if (fs.existsSync(code10LockPath)) {
-  const approval = JSON.parse(fs.readFileSync(code10LockPath, "utf8"));
-  assert.equal(approval.reviewStatus, "approved");
-  assert.equal(approval.artifactSha256,
-    "bcdfd03ac18c3cfdd0517e08b58dde7efa1f5baa874e93002af28e518860f95f");
-}
-assert.deepEqual(unified.capabilities.map(v => v.id), [
-  "reading.lookup", "reading.chapters", "reading.pages",
-], "only the single unified package exposes Reader functionality");
+assertUnifiedManifestContract(unified);
 assert.equal(JSON.parse(fs.readFileSync("mangaall/product.json", "utf8")).publicationStatus,
   "preview-ready-for-signing", "code8 is a release candidate only until officially signed; no implicit publication");
 const published = JSON.parse(fs.readFileSync("providers/mangafire/manifest.json", "utf8"));
