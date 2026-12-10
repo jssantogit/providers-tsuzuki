@@ -257,5 +257,5 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
     if(bytes(JSON.stringify(result))>MAX_PAGE_BYTES) throw Error("MangaAll invalid response size");
     return {type:"page_list",pages:result};
   }
-  return Object.freeze({lookup,chapters,pages});
+  return Object.freeze({lookup,chapters,pages,readingReady:allowPages===true});
 }
