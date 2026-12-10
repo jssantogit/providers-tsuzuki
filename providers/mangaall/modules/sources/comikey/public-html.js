@@ -26,14 +26,16 @@ function attributes(raw) {
 }
 function parse(html) {
   if(typeof html!=="string"||!html.length||html.length>MAX_HTML)invalid();
-  const root={tag:"#root",attrs:{},children:[],text:""},stack=[root];
+  const root={tag:"#root",attrs:{},children:[],text:"",parts:[]},stack=[root];
   const token=/<!--[\s\S]*?-->|<![^>]*>|<\/?([A-Za-z][\w:-]*)(?:"[^"]*"|'[^']*'|[^'">])*?>|[^<]+|</g;
   let m,nodes=0;
   while((m=token.exec(html))) {
     const raw=m[0],tag=m[1]?.toLowerCase();
     if(raw.startsWith("<!"))continue;
     if(!tag) {
-      stack.at(-1).text+=htmlText(raw);
+      const value=htmlText(raw);
+      stack.at(-1).text+=value;
+      stack.at(-1).parts.push(value);
       continue;
     }
     if(raw.startsWith("</")) {
@@ -41,8 +43,9 @@ function parse(html) {
       continue;
     }
     if(++nodes>30000||stack.length>120)invalid();
-    const node={tag,attrs:attributes(raw.slice(1+tag.length,-1).replace(/\/$/,"")),children:[],text:""};
+    const node={tag,attrs:attributes(raw.slice(1+tag.length,-1).replace(/\/$/,"")),children:[],text:"",parts:[]};
     stack.at(-1).children.push(node);
+    stack.at(-1).parts.push(node);
     // Script content is only retained as inert data for the one public
     // catalog metadata element. Other scripts and styles are discarded.
     if(tag==="script"||tag==="style") {
@@ -63,7 +66,7 @@ function descendants(node,predicate,result=[]) {
   }
   return result;
 }
-function textOf(node){return (node.text+" "+node.children.map(textOf).join(" ")).replace(/\s+/g," ").trim()}
+function textOf(node){return node.parts.map(part=>typeof part==="string"?part:textOf(part)).join("").replace(/\s+/g," ").trim()}
 export function parseComikeySearchHtml(html) {
   const root=parse(html),listings=descendants(root,n=>n.tag==="div"&&hasClass(n,"series-listing")&&n.attrs["data-view"]==="list");
   if(listings.length!==1)invalid();
