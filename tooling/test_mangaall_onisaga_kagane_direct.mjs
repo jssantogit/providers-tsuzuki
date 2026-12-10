@@ -70,7 +70,14 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     const chapters=await kag.chapters({binding:kb});
     check(chapters.items.length===1 && chapters.items[0].providerChapterId==="kagane:series:book","Kagane compact chapter index and nonzero pages");
     check(chapters.items[0].scanlationGroup==="Group","Kagane group index");
+    const target=await kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:book"});
+    check(target.type==="official_reader_url" && target.url==="https://kagane.moe/series/series/reader/book","Kagane verified official reader target");
+    await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:other:book"}),/source mismatch/);
+    await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:locked"}),/work or language mismatch/);
+    await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:.."}),/invalid API response/);
+
     wrongLanguage=true;
+    await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:book"}),/language mismatch/);
     await rejects(()=>kag.chapters({binding:kb}),/language mismatch/);
     await rejects(()=>kag.pages({binding:kb}),/transport unavailable/);
   }finally{globalThis.tsuzuki=old}
