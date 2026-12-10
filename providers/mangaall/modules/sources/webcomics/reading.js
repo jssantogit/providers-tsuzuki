@@ -85,7 +85,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     if (!Array.isArray(data?.list)||data.list.length>20||typeof data.pagination?.next!=="boolean"||
         (data.pagination.next&&!data.list.length)) throw Error("MangaAll invalid API response");
     const seen=new Set(),items=[];
-    let details=0;
+    let details=0,previews=0;
     for(const row of data.list) {
       const work=id(row?.book_id),title=safeText(row?.name,160);
       if (!title||seen.has(work)) throw Error("MangaAll invalid API response");
@@ -105,8 +105,23 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
           item.authors=author?[author]:[];
           item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
         } catch {
-          item.detailOutcome="SOURCE_ERROR";
+          item.detailOutcome="DETAIL_FAILED";
         }
+      }
+      if(input.coverageEvidenceVersion===1&&item.authors?.length&&previews<1&&
+          ["VERIFIED_WITH_ALIASES","VERIFIED_NO_ALIASES"].includes(item.detailOutcome)) {
+        previews++;
+        try {
+          const rows=await inventory(work,facet),preview=rows.slice(0,200);
+          const numbers=preview.map(row=>Math.round(row.rawNumber*1000));
+          item.coverageOutcome=preview.length?"OBSERVED":"EMPTY";
+          item.coverageObservedCount=preview.length;
+          item.coverageHasMore=rows.length>preview.length;
+          if(numbers.length) {
+            item.coverageMinMilli=Math.min(...numbers);
+            item.coverageMaxMilli=Math.max(...numbers);
+          }
+        } catch { item.coverageOutcome="FAILED"; }
       }
       items.push(item);
     }
