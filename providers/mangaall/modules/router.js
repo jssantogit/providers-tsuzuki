@@ -243,7 +243,7 @@ function sourceAdapter(adapters, source) {
 export function assertReadingReadyAdapters(adapters, enabledSources) {
   for (const source of validateSourceOrder(enabledSources)) {
     const adapter = sourceAdapter(adapters, source);
-    if (adapter.readingReady === false ||
+    if (adapter.readingReady !== true ||
         ["lookup", "chapters", "pages"].some(method => typeof adapter[method] !== "function")) {
       throw new Error("MangaAll incomplete reading source: " + source);
     }
