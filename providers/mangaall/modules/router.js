@@ -54,7 +54,7 @@ const SOURCE_LANGUAGES = Object.freeze({
   mangaball: new Set(["en", "pt-br", "pt", "es"]),
   atsumaru: new Set(["en"]),
   kagane: new Set(["en", "pt-br", "pt", "es"]),
-  onisaga: new Set(["en", "pt-br", "es"]),
+  onisaga: new Set(["en", "pt-br", "pt", "es"]),
 });
 
 // Ranked search hits are hints, never proof of work identity. Token
