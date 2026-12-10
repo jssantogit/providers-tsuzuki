@@ -50,8 +50,14 @@ export function createComickCatalogHttpTransport() {
     return request(method, pathname, query);
   };
 }
-export function createComickCatalogAdapter(api = createComickCatalogHttpTransport()) {
+export function createComickCatalogAdapter(api = createComickCatalogHttpTransport(), { readChapter = null, imageOrigins = [] } = {}) {
   if (typeof api !== "function") throw Error("Comick catalog transport required");
+  if (!Array.isArray(imageOrigins) || imageOrigins.some(origin =>
+    typeof origin !== "string" || !/^https:\/\/[a-z0-9.-]+$/.test(origin))) {
+    throw Error("MangaAll invalid image origin policy");
+  }
+  const origins = new Set(imageOrigins);
+  const readingReady = typeof readChapter === "function" && origins.size > 0;
   async function lookup(input) {
     facet(input?.requestedLanguage);
     if (input?.cursor != null) throw Error("MangaAll invalid cursor");
@@ -135,7 +141,7 @@ export function createComickCatalogAdapter(api = createComickCatalogHttpTranspor
       const rawVolume=chapterNumber(row.vol);
       const volume=rawVolume!==null&&Number.isInteger(rawVolume)&&rawVolume>0?rawVolume:null;
       const title=safeText(row.title,512)||null;
-      return {providerChapterId:SOURCE+":"+chapter,
+      return {providerChapterId:SOURCE+":"+(readingReady?hid+":"+chapter:chapter),
         rawLabel:(volume===null?"":"Vol. "+volume+" ")+(number===null?"Unnumbered source entry":"Ch. "+number),
         rawNumber:number,...(volume===null?{}:{volume}),title,language,
         scanlationGroup:Array.isArray(row.group_name)?row.group_name.map(x=>safeText(x)).filter(Boolean).join(", ").slice(0,1024)||null:null,
@@ -144,6 +150,43 @@ export function createComickCatalogAdapter(api = createComickCatalogHttpTranspor
     const nextCursor=page*LIMIT<result.total?prefix+String(page+1):null;
     return {items,nextCursor};
   }
-  async function pages() { throw Error("Comick Reader availability not verified"); }
-  return Object.freeze({lookup,chapters,pages});
+  async function pages(input) {
+    if (!readingReady) throw Error("Comick Reader availability not verified");
+    const work = sourceId(SOURCE,input?.binding?.externalWorkId);
+    const language = facet(input.binding.facetId);
+    const prefix = SOURCE+":"+work+":";
+    if (typeof input.providerChapterId !== "string" || !input.providerChapterId.startsWith(prefix)) {
+      throw Error("MangaAll chapter source mismatch");
+    }
+    const chapter = id(input.providerChapterId.slice(prefix.length));
+    // The official reader response must bind all three identities, not just
+    // the requested chapter HID. This normalized interface is separate from
+    // any unverified legacy image DTO or inferred CDN.
+    const record = await readChapter({workId:work,chapterId:chapter,language});
+    if (record?.workId !== work || record.chapterId !== chapter || record.language !== language ||
+        record.available !== true || !Array.isArray(record.pages) || !record.pages.length ||
+        record.pages.length > 5000) throw Error("MangaAll invalid API response");
+    const seen = new Set();
+    const pages = record.pages.map((row,index)=>{
+      if (row?.index !== index || typeof row.url !== "string" || row.url.length > 2048 ||
+          /[\\\x00-\x20\x7f]/u.test(row.url) || /%(?:2e|2f|5c)/i.test(row.url)) {
+        throw Error("MangaAll invalid page metadata");
+      }
+      const match = /^(https:\/\/[a-z0-9.-]+)(\/[^?#]*)(?:\?[^#]*)?$/u.exec(row.url);
+      if (!match || !origins.has(match[1]) ||
+          match[2].split("/").some(segment=>segment==="."||segment==="..") || seen.has(row.url)) {
+        throw Error("MangaAll untrusted image origin");
+      }
+      seen.add(row.url);
+      return {url:row.url};
+    });
+    let bytes=0;
+    for (const point of JSON.stringify(pages)) {
+      const n=point.codePointAt(0);
+      bytes+=n<=127?1:n<=2047?2:n<=65535?3:4;
+    }
+    if (bytes>40*1024) throw Error("MangaAll invalid response size");
+    return {type:"page_list",pages};
+  }
+  return Object.freeze({lookup,chapters,pages,readingReady});
 }
