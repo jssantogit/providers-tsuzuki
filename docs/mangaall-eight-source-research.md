@@ -10,3 +10,6 @@ The research factory now permits independently supplied transports, and reports 
 
 ## Public ComicK search transport
 Implemented a separate, read-only transport targeting the documented public Catalog API origin and `/v1.0/search` route (see https://comick.dev/docs/library). Strict input, response-size and status validation; no retry after restrictions, no credentials or mirrors. `media_type=manga` is a proposed filter until the public search response is inspected. Candidate array DTO remains a hypothesis and intentionally does not establish identity, language coverage, or Reader authorization. No manifest permission or production entrypoint changed. Live response could not be retrieved here; local GitHub checkout failed DNS. Mock regression added, not CI-executed.
+
+## Regression entrypoint
+`npm run test:mangaall-expansion` runs the eight accumulated fixture suites against the checked-out source tree. `npm test` now includes this target. No network requests are made by these injected-transport fixtures. Tests have not yet been executed; CI remains deferred until the cumulative implementation is ready.
