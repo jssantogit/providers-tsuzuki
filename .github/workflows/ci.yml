@@ -278,12 +278,13 @@ jobs:
           MANGAALL_CODE11_SEQUENCE36_ROOT="$RUNNER_TEMP/reference" python3 -m unittest discover -s tooling -p 'test_mangaall_code11_publication_gate.py' -v
 
   code12-language-matrix:
-    name: Code12 real package multilingual contract (unsigned)
+    name: Historical code12 real package multilingual contract (unsigned)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 59b2315485cdcf89e9ad2b5fff81c6663c253872
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -329,10 +330,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  code13-mangaball-candidate:
-    name: Code13 MangaBall private candidate (unsigned, offline)
+  code13-expanded-candidate:
+    name: Code13 expanded real package (unsigned, offline)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -344,20 +345,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Stage code13 without modifying code12 source or signed index
+      - name: Verify signed baseline and development-only manifest
         run: |
           set -euo pipefail
           git diff --exit-code 45ea311bd2ab58d136df7d10caa963d8b00ab0a8 -- dist repository providers/mangafire
-          cp -R providers/mangaall "$RUNNER_TEMP/code13-source"
-          cp tooling/mangaall-code13/manifest.json "$RUNNER_TEMP/code13-source/manifest.json"
-          cp tooling/mangaall-code13/main.js "$RUNNER_TEMP/code13-source/main.js"
-          python3 tooling/build_provider.py "$RUNNER_TEMP/code13-source" "$RUNNER_TEMP/code13.tsz"
-          python3 -m zipfile -e "$RUNNER_TEMP/code13.tsz" "$RUNNER_TEMP/code13-extracted"
-          printf '{"type":"module"}\n' > "$RUNNER_TEMP/code13-extracted/package.json"
-          node tooling/test_mangaall_code13_ball.mjs "$RUNNER_TEMP/code13-extracted"
-      - uses: actions/upload-artifact@v4
+          node tooling/verify_index.mjs
+          node --input-type=module -e 'import fs from "node:fs"; import {assertUnifiedManifestContract} from "./tooling/mangaall_unified_manifest_contract.mjs"; assertUnifiedManifestContract(JSON.parse(fs.readFileSync("providers/mangaall/manifest.json","utf8")))'
+          python3 tooling/check_repository.py
+      - name: Build the real development entrypoint without source overlays
+        run: |
+          set -euo pipefail
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code13.tsz"
+          dir="$RUNNER_TEMP/code13-extracted"
+          python3 -m zipfile -e "$RUNNER_TEMP/code13.tsz" "$dir"
+          printf '{"type":"module"}\n' > "$dir/package.json"
+          node tooling/test_mangaall_code13_ball.mjs "$dir"
+          node tooling/test_mangaall_atsumaru_direct.mjs "$dir"
+          node tooling/test_mangaall_mangaball_direct.mjs "$dir"
+          node tooling/test_mangaall_onisaga_kagane_direct.mjs "$dir"
+          node tooling/test_mangaall_comikey_webcomics.mjs "$dir"
+          node tooling/test_mangaall_development_entrypoint.mjs "$dir"
+      - name: Expanded router and partial-source regression
+        run: npm run test:mangaall-expansion
+      - name: Upload unsigned development package for independent Host replay only
+        uses: actions/upload-artifact@v4
         with:
-          name: mangaall-code13-UNSIGNED-OFFLINE
+          name: mangaall-code13-expanded-UNSIGNED-OFFLINE
           path: ${{ runner.temp }}/code13.tsz
           if-no-files-found: error
           retention-days: 7
