@@ -122,6 +122,34 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   });
   const unknown=await previewOnly.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
   check(previewCalls===1&&unknown.items[0].coverageOutcome==="UNKNOWN"&&unknown.items[0].coverageObservedCount===undefined,"partial locked preview is not complete-empty");
+  const sortCalls=[];
+  let sortStatus=400;
+  const sortFallback=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};
+    if(route==="info")return {book_id:work,name:"Fixture",author:"Author"};
+    if(route==="chapter/list"){
+      sortCalls.push(body.sort);
+      if(body.sort==="asc")throw Object.assign(Error("HTTP "+sortStatus),{httpStatus:sortStatus});
+      return {list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}],pagination:{next:false}};
+    }
+    throw Error("unexpected route");
+  });
+  const fallback=await sortFallback.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
+  check(sortCalls.join(",")==="asc,desc"&&fallback.items[0].coverageOutcome==="OBSERVED","explicit sort rejection falls back to known sort");
+  sortCalls.length=0;sortStatus=403;
+  const denied=await sortFallback.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
+  check(sortCalls.join(",")==="asc"&&denied.items[0].coverageOutcome==="FAILED","no fallback on access denial");
+  let membershipRequests=0;
+  const shortRead=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route==="chapter/list"){
+      membershipRequests++;
+      if(body.page!==1)throw Error("unnecessary later inventory request");
+      return {list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}],pagination:{next:true}};
+    }
+    if(route==="chapter/detail")return {base_url:"https://img.mangaina.com/",images:[{url:"one.webp"}]};
+    throw Error("unexpected route");
+  });
+  check((await shortRead.pages({binding,providerChapterId})).pages.length===1&&membershipRequests===1,"selected free chapter resolves without full inventory");
   const repeated=createWebcomicsAdapter(async()=>({list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}],pagination:{next:true}}));
   await rejects(()=>repeated.chapters({binding}),/invalid API response/);
   return count;
