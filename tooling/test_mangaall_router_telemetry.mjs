@@ -6,9 +6,9 @@ const {withRouterTelemetry}=await import(pathToFileURL(path.join(root,"modules/r
 const messages=[];
 const wrapped=withRouterTelemetry(observe=>({
   async lookup(input) {
-    observe({stage:"lookup",source:"kagane",language:input.requestedLanguage,outcome:"started"});
+    await observe({stage:"lookup",source:"kagane",language:input.requestedLanguage,outcome:"started"});
     await Promise.resolve();
-    observe({stage:"lookup",source:"kagane",language:input.requestedLanguage,outcome:"received",received:1});
+    await observe({stage:"lookup",source:"kagane",language:input.requestedLanguage,outcome:"received",received:1});
     return {items:[input.requestedLanguage],nextCursor:null};
   },
   async chapters(){throw Error("failed")},
@@ -21,4 +21,23 @@ const decoded=messages.map(x=>JSON.parse(x.slice("mangaall_router_v1:".length)))
 assert.equal(decoded.filter(x=>x.language==="en").length,2);
 assert.equal(decoded.filter(x=>x.language==="pt-br").length,2);
 await assert.rejects(wrapped.chapters({}),/failed/);
+const beforeNetwork=[];
+let release;
+const blocked=new Promise(resolve=>{release=resolve});
+const active=withRouterTelemetry(observe=>({
+  async lookup(){
+    await observe({stage:"lookup",source:"mangaball",outcome:"started"});
+    assert.equal(beforeNetwork.length,1);
+    await blocked;
+    await observe({stage:"lookup",source:"mangaball",outcome:"received",received:0});
+    return {items:[],nextCursor:null};
+  },
+}),async line=>beforeNetwork.push(line));
+const running=active.lookup({});
+await Promise.resolve();
+await Promise.resolve();
+assert.equal(beforeNetwork.length,1);
+release();
+await running;
+assert.equal(beforeNetwork.length,2);
 console.log("MANGAALL_ROUTER_TELEMETRY=PASS");

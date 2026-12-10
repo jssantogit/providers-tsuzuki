@@ -242,7 +242,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
   if (!adapters || typeof adapters !== "object") throw new Error("MangaAll adapters required");
   const sourceIds = validateSourceOrder(enabledSources);
   // Optional, content-free telemetry. A diagnostic sink cannot change routing.
-  const emit = (event) => { try { observe(Object.freeze(event)); } catch {} };
+  const emit = async (event) => { try { await observe(Object.freeze(event)); } catch {} };
 
   return Object.freeze({
     async lookup(input) {
@@ -286,12 +286,12 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
       // Do not allow an upstream to prevent other independent source lookups.
       for (const [source] of allPending) {
         if (language && !SOURCE_LANGUAGES[source].has(language)) {
-          emit({ stage: "lookup", source, language, outcome: "unsupported_language" });
+          await emit({ stage: "lookup", source, language, outcome: "unsupported_language" });
         }
       }
       const replies = await Promise.all(pending.map(async ([source, cursor, retried, offset]) => {
         const started = Date.now();
-        emit({ stage: "lookup", source, language, outcome: "started", resumed: cursor !== null });
+        await emit({ stage: "lookup", source, language, outcome: "started", resumed: cursor !== null });
         try {
           const adapter = sourceAdapter(adapters, source);
           if (typeof adapter.lookup !== "function") throw new Error("MangaAll lookup unavailable");
@@ -322,13 +322,13 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
             return candidate;
           });
           if (offset > items.length) throw new Error("MangaAll source page changed during continuation");
-          emit({ stage: "lookup", source, language, outcome: "received", received: page.items.length,
+          await emit({ stage: "lookup", source, language, outcome: "received", received: page.items.length,
             matched: items.length, filtered: page.items.length - items.length, terminal: page.nextCursor == null,
             elapsedMs: Math.max(0, Date.now() - started) });
           return { source, items, nextCursor: page.nextCursor ?? null, cursor, offset };
         } catch (error) {
           const failure = classifyLookupFailure(error);
-          emit({ stage: "lookup", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+          await emit({ stage: "lookup", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
             elapsedMs: Math.max(0, Date.now() - started) });
           return { source, failure: true, cursor, retried, error: failure };
         }
@@ -395,7 +395,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
           published++;
           consumed++;
         }
-        emit({ stage: "lookup", source: page.source, language, outcome: "published", published, duplicates,
+        await emit({ stage: "lookup", source: page.source, language, outcome: "published", published, duplicates,
           deferred: page.items.length - consumed, terminal: consumed === page.items.length && page.nextCursor === null });
         if (consumed < page.items.length) {
           remaining[page.source] = { c: page.cursor, o: consumed };
@@ -430,11 +430,11 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
         ? { ...input, binding: { ...input.binding, externalWorkId: localId } }
         : input;
       const started = Date.now();
-      emit({ stage: "chapters", source, language, outcome: "started", resumed: input.cursor != null });
+      await emit({ stage: "chapters", source, language, outcome: "started", resumed: input.cursor != null });
       let page;
       try { page = await adapter.chapters(request); } catch (error) {
         const failure = classifyLookupFailure(error);
-        emit({ stage: "chapters", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+        await emit({ stage: "chapters", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
           elapsedMs: Math.max(0, Date.now() - started) });
         throw error;
       }
@@ -464,7 +464,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
         requireChapterId(source, id);
         return chapter;
       });
-      emit({ stage: "chapters", source, language, outcome: "received", received: page.items.length,
+      await emit({ stage: "chapters", source, language, outcome: "received", received: page.items.length,
         published: items.length, filtered: page.items.length - items.length, terminal: page.nextCursor == null,
         elapsedMs: Math.max(0, Date.now() - started) });
       return { ...page, items };
