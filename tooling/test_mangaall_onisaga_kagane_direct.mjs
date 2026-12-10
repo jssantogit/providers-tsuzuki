@@ -10,7 +10,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     try {await action()} catch(e){error=e}
     check(error && pattern.test(error.message),"expected rejection: "+pattern);
   }
-  let calls=[],blocked=false,badPages=false,wrongLanguage=false,previewMore=false,detailFails=false;
+  let calls=[],blocked=false,badPages=false,wrongLanguage=false,previewMore=false,detailFails=false,kaganeLang="pt-BR",kaganeMode="ok";
   const scopes=["en","pt-BR","pt","es"].map(language=>({language,streamId:"stream-"+language,editionId:"ed",readableUnits:1}));
   const fields=["page_count","book_id","chapter_no","title","volume_no","sort_no","group_ix","released_at"];
   globalThis.tsuzuki={http:{async request(method,url,headers,body){
@@ -32,7 +32,12 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     }else if(url.startsWith("https://kagane.moe/api/v2/")){
       if(url.includes("/search/series"))value={content:[{series_id:"series",title:"Fixture"}],last:true,total_elements:1,total_pages:1};
       else if(url.includes("/books/index"))value={fields,count:2,groups:[{title:"Group"}],books:[[5,"book",1,"One",1,1,[0],100],[0,"locked",2,"Two",1,2,[],100]]};
-      else value={series_id:"series",title:"Fixture",translated_language:wrongLanguage?"pt":"pt-BR",series_staff:[{role:"author",name:"Writer"}]};
+      else if(kaganeMode==="failed")return JSON.stringify({statusCode:503,body:"{}"});
+      else value={...(kaganeMode==="wrong-id"?{series_id:"other"}:{}),
+        title:kaganeMode==="wrong-title"?"Different Work":"Fixture",
+        slug:kaganeMode==="unsafe-slug"?"../foreign":"fixture",
+        translated_language:wrongLanguage?"ja":kaganeLang,
+        series_staff:[{role:"author",name:"Writer"},{role:"artist",name:"Artist"}]};
     }else throw Error("unexpected URL");
     return JSON.stringify({statusCode:200,body:JSON.stringify(value)});
   }}};
@@ -82,12 +87,31 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     check(chapters.items.length===1 && chapters.items[0].providerChapterId==="kagane:series:book","Kagane compact chapter index and nonzero pages");
     check(chapters.items[0].scanlationGroup==="Group","Kagane group index");
     const target=await kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:book"});
-    check(target.type==="official_reader_url" && target.url==="https://kagane.moe/series/series/reader/book","Kagane verified official reader target");
+    check(target.type==="official_reader_url" && target.url==="https://kagane.moe/series/fixture-series/reader/book","Kagane verified official reader target");
     await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:other:book"}),/source mismatch/);
     await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:locked"}),/work or language mismatch/);
     await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:.."}),/invalid API response/);
 
+    for(const [facet,upstream] of [["en","en"],["pt-br","pt-BR"],["pt","pt"],["es","es"]]){
+      kaganeLang=upstream;
+      const page=await kag.lookup({titles:["Fixture"],requestedLanguage:facet});
+      check(page.items[0].language===facet&&page.items[0].authors.join(",")==="Writer","Kagane exact facet and verified author only");
+      check(calls.findLast(c=>c.url.includes("/search/series")).input.content_lang[0]===upstream,"Kagane exact search facet");
+      check((await kag.chapters({binding:{...kb,facetId:facet}})).items[0].language===facet,"Kagane exact inventory facet");
+    }
+    kaganeLang="pt-BR";kaganeMode="wrong-title";
+    const conflict=await kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br"});
+    check(conflict.items[0].detailOutcome==="IDENTITY_MISMATCH"&&!conflict.items[0].authors,"unrelated detail cannot establish author");
+    kaganeMode="wrong-id";
+    check((await kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br"})).items[0].detailOutcome==="DETAIL_FAILED","contradictory series ID rejected");
+    kaganeMode="failed";
+    const partialKagane=await kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br"});
+    check(partialKagane.items[0].detailOutcome==="DETAIL_FAILED"&&partialKagane.items[0].detailHttpStatus===503,"detail failure preserves search hit and status");
+    kaganeMode="unsafe-slug";
+    await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:book"}),/invalid API response/);
+    kaganeMode="ok";
     wrongLanguage=true;
+    check((await kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br"})).items.length===0,"contradictory translation excluded");
     await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:book"}),/language mismatch/);
     await rejects(()=>kag.chapters({binding:kb}),/language mismatch/);
     await rejects(()=>kag.pages({binding:kb}),/transport unavailable/);
