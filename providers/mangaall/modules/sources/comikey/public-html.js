@@ -66,7 +66,8 @@ function descendants(node,predicate,result=[]) {
   }
   return result;
 }
-function textOf(node){return node.parts.map(part=>typeof part==="string"?part:textOf(part)).join("").replace(/\s+/g," ").trim()}
+function rawTextOf(node){return node.parts.map(part=>typeof part==="string"?part:rawTextOf(part)).join("")}
+function textOf(node){return rawTextOf(node).replace(/\s+/g," ").trim()}
 export function parseComikeySearchHtml(html) {
   const root=parse(html),listings=descendants(root,n=>n.tag==="div"&&hasClass(n,"series-listing")&&n.attrs["data-view"]==="list");
   if(listings.length!==1)invalid();
