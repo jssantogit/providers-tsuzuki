@@ -34,6 +34,8 @@ export async function probeFacet(adapter,title,language) {
     // distinct source records. Never emit actual work IDs or reader URLs.
     if(matches.length!==1||!result.lookupTerminal)return {...result,outcome:matches.length>1?"ambiguous":"lookup_incomplete_or_no_match"};
     const hit=matches[0];
+    if(Number.isInteger(hit.detailHttpStatus)&&hit.detailHttpStatus>=100&&hit.detailHttpStatus<=599)
+      return {...result,phase:"detail",outcome:"http_"+hit.detailHttpStatus};
     if(hit.language!==language||!["VERIFIED_WITH_ALIASES","VERIFIED_NO_ALIASES"].includes(hit.detailOutcome))return {...result,outcome:"detail_unverified"};
     result.creatorCount=hit.authors?.length??0;
     phase="inventory";
