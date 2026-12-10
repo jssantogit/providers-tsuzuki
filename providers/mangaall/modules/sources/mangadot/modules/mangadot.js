@@ -117,6 +117,7 @@ export async function pages(input) {
     ? /^mangadot:(uploads|chapters):([1-9][0-9]{0,15})$/.exec(chapterKey) : null;
   if (!match) throw new Error("MangaAll invalid chapter ID");
   const kind = match[1], id = match[2];
+  const lang = facetLang(input);
   const response = await api("GET", "/api/" + kind + "/" + id + "/images");
   // A manifest sometimes declares its own chapter identity. A conflicting
   // response must not be trusted even if its request URL used the right ID.
@@ -130,8 +131,14 @@ export async function pages(input) {
   if (response?.manga != null && String(response.manga.id) !== workId) {
     throw new Error("MangaAll work mismatch");
   }
-  if (response?.manga == null) {
-    const lang = facetLang(input);
+  const declaredLanguage = response?.chapter?.language ?? response?.language ?? null;
+  if (declaredLanguage != null && (typeof declaredLanguage !== "string" ||
+      declaredLanguage.toLowerCase() !== lang)) {
+    throw new Error("MangaAll chapter language mismatch");
+  }
+  // A correct manga ID alone is not proof of translation. If the image DTO
+  // omits language, require membership in the exact language chapter list.
+  if (response?.manga == null || declaredLanguage == null) {
     const chapters = await api("GET", "/api/manga/" + workId + "/chapters/list", [["lang", lang]]);
     if (!Array.isArray(chapters) || chapters.length > 16000 ||
         !chapters.some((row) => cleanId(row?.id) === id &&

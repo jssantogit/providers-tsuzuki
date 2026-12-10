@@ -38,8 +38,8 @@ const MAX_SOURCE_CURSOR_LENGTH = 64;
 const FIRE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SOURCE_LANGUAGES = Object.freeze({
   mangadex: new Set(["en", "pt-br", "pt", "es"]),
-  mangadot: new Set(["en", "pt-br"]),
-  mangafire: new Set(["en"]),
+  mangadot: new Set(["en", "pt-br", "pt", "es"]),
+  mangafire: new Set(["en", "pt-br", "pt", "es"]),
 });
 
 // Ranked search hits are hints, never proof of work identity. Token
@@ -242,9 +242,11 @@ export function createMangaAllReading(adapters) {
       }
       const deferred = input?.diagnosticsVersion === 2
         ? null : deferredLookupState(input?.cursor, language);
-      const newFacet = language === "pt" || language === "es";
+      // Every explicit facet now has a scoped continuation. Never reuse a cursor
+      // from one language in another, including the old EN/PT-BR pair.
+      const scopedFacet = language !== null;
       let scopedCursor = input?.cursor;
-      if (!deferred && scopedCursor != null && newFacet) {
+      if (!deferred && scopedCursor != null && scopedFacet) {
         let state;
         try { state = JSON.parse(scopedCursor); } catch { invalidCursor(); }
         if (typeof scopedCursor !== "string" || scopedCursor.length > MAX_CURSOR_LENGTH ||
@@ -379,7 +381,7 @@ export function createMangaAllReading(adapters) {
           },
         })
         : Object.keys(remaining).length
-          ? JSON.stringify(newFacet ? { v: 3, facet: language, remaining } : { v: 1, remaining }) : null;
+          ? JSON.stringify(scopedFacet ? { v: 3, facet: language, remaining } : { v: 1, remaining }) : null;
       if (nextCursor && nextCursor.length > MAX_CURSOR_LENGTH) invalidCursor();
       return { items, nextCursor };
     },

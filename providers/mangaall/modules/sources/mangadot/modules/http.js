@@ -61,7 +61,7 @@ export function dateMillis(raw) {
 }
 export function facetLang(input) {
   const lang = input?.binding?.facetId || "en";
-  if (lang !== "en" && lang !== "pt-br") throw new Error("MangaAll unsupported language");
+  if (!["en", "pt-br", "pt", "es"].includes(lang)) throw new Error("MangaAll unsupported language");
   return lang;
 }
 
