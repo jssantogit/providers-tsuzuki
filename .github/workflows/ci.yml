@@ -317,6 +317,7 @@ jobs:
           python3 -m zipfile -e "$RUNNER_TEMP/code12.tsz" "$dir"
           printf '{"type":"module"}\n' > "$dir/package.json"
           node tooling/test_mangaall_code12_language_matrix.mjs "$dir"
+          node tooling/test_mangaall_five_source_research.mjs "$dir"
           node tooling/test_mangaall_future_code11_real_router.mjs "$dir"
           node tooling/test_mangaall_future_mangafire_transport.mjs "$dir"
           node tooling/test_mangaall_recovered_source_contract.mjs "$dir"
@@ -325,5 +326,38 @@ jobs:
         with:
           name: mangaall-code12-UNSIGNED-OFFLINE
           path: ${{ runner.temp }}/code12.tsz
+          if-no-files-found: error
+          retention-days: 7
+
+  code13-mangaball-candidate:
+    name: Code13 MangaBall private candidate (unsigned, offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Stage code13 without modifying code12 source or signed index
+        run: |
+          set -euo pipefail
+          git diff --exit-code 45ea311bd2ab58d136df7d10caa963d8b00ab0a8 -- dist repository providers/mangafire
+          cp -R providers/mangaall "$RUNNER_TEMP/code13-source"
+          cp tooling/mangaall-code13/manifest.json "$RUNNER_TEMP/code13-source/manifest.json"
+          cp tooling/mangaall-code13/main.js "$RUNNER_TEMP/code13-source/main.js"
+          python3 tooling/build_provider.py "$RUNNER_TEMP/code13-source" "$RUNNER_TEMP/code13.tsz"
+          python3 -m zipfile -e "$RUNNER_TEMP/code13.tsz" "$RUNNER_TEMP/code13-extracted"
+          printf '{"type":"module"}\n' > "$RUNNER_TEMP/code13-extracted/package.json"
+          node tooling/test_mangaall_code13_ball.mjs "$RUNNER_TEMP/code13-extracted"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code13-UNSIGNED-OFFLINE
+          path: ${{ runner.temp }}/code13.tsz
           if-no-files-found: error
           retention-days: 7
