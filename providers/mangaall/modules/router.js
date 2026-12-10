@@ -7,7 +7,8 @@
  * MangaDex stays development-only until credit, removal and image gates pass.
  */
 const SOURCE_IDS = Object.freeze(["mangadex", "mangadot", "mangafire"]);
-const KNOWN_SOURCE_IDS = Object.freeze([...SOURCE_IDS, "comick", "mangaball"]);
+export const EXPERIMENTAL_SOURCE_IDS = Object.freeze([...SOURCE_IDS, "comick", "mangaball", "atsumaru", "kagane", "onisaga"]);
+const KNOWN_SOURCE_IDS = EXPERIMENTAL_SOURCE_IDS;
 export function validateSourceOrder(sources) {
   if (!Array.isArray(sources) || sources.length === 0 ||
       new Set(sources).size !== sources.length ||
@@ -51,6 +52,9 @@ const SOURCE_LANGUAGES = Object.freeze({
   // Research scope, NOT an assertion of upstream coverage or authorization.
   comick: new Set(["en", "pt-br", "pt", "es"]),
   mangaball: new Set(["en", "pt-br", "pt", "es"]),
+  atsumaru: new Set(["en"]),
+  kagane: new Set(["en", "pt-br", "pt", "es"]),
+  onisaga: new Set(["en", "pt-br", "es"]),
 });
 
 // Ranked search hits are hints, never proof of work identity. Token
@@ -234,9 +238,11 @@ function sourceAdapter(adapters, source) {
   return adapter;
 }
 
-export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS) {
+export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, observe = () => {}) {
   if (!adapters || typeof adapters !== "object") throw new Error("MangaAll adapters required");
   const sourceIds = validateSourceOrder(enabledSources);
+  // Optional, content-free telemetry. A diagnostic sink cannot change routing.
+  const emit = (event) => { try { observe(Object.freeze(event)); } catch {} };
 
   return Object.freeze({
     async lookup(input) {
@@ -278,7 +284,14 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS) {
       const pending = language == null ? allPending
         : allPending.filter(([source]) => SOURCE_LANGUAGES[source].has(language));
       // Do not allow an upstream to prevent other independent source lookups.
+      for (const [source] of allPending) {
+        if (language && !SOURCE_LANGUAGES[source].has(language)) {
+          emit({ stage: "lookup", source, language, outcome: "unsupported_language" });
+        }
+      }
       const replies = await Promise.all(pending.map(async ([source, cursor, retried, offset]) => {
+        const started = Date.now();
+        emit({ stage: "lookup", source, language, outcome: "started", resumed: cursor !== null });
         try {
           const adapter = sourceAdapter(adapters, source);
           if (typeof adapter.lookup !== "function") throw new Error("MangaAll lookup unavailable");
@@ -309,9 +322,15 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS) {
             return candidate;
           });
           if (offset > items.length) throw new Error("MangaAll source page changed during continuation");
+          emit({ stage: "lookup", source, language, outcome: "received", received: page.items.length,
+            matched: items.length, filtered: page.items.length - items.length, terminal: page.nextCursor == null,
+            elapsedMs: Math.max(0, Date.now() - started) });
           return { source, items, nextCursor: page.nextCursor ?? null, cursor, offset };
         } catch (error) {
-          return { source, failure: true, cursor, retried, error: classifyLookupFailure(error) };
+          const failure = classifyLookupFailure(error);
+          emit({ stage: "lookup", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+            elapsedMs: Math.max(0, Date.now() - started) });
+          return { source, failure: true, cursor, retried, error: failure };
         }
       }));
       const successful = replies.filter((r) => !r.failure);
@@ -320,8 +339,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS) {
       // searched empty source. Keep healthy candidates from earlier pages in
       // the Host's partial salvage path by returning an existing typed failure
       // envelope instead of a completed null cursor. No third upstream retry.
-      const terminalMangaFire = (reply) => (reply.source === "mangafire" ||
-        reply.source === "comick" || reply.source === "mangaball") &&
+      const terminalMangaFire = (reply) =>
         (reply.error.code === "CHALLENGE_BLOCKED" || [401, 403, 404, 429].includes(reply.error.status));
       const exhausted = replies.filter((reply) => reply.failure && (reply.retried || terminalMangaFire(reply)));
       // The published code9 V1 contract returns only a closed failure here,
@@ -353,9 +371,11 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS) {
       let serializedItemBytes = 0;
       for (const page of successful) {
         let consumed = page.offset;
+        let published = 0, duplicates = 0;
         for (let index = page.offset; index < page.items.length; index++) {
           const item = page.items[index];
           if (seen.has(item.externalWorkId)) {
+            duplicates++;
             consumed++;
             continue;
           }
@@ -372,8 +392,11 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS) {
           serializedItemBytes += encodedLength;
           seen.add(item.externalWorkId);
           items.push(item);
+          published++;
           consumed++;
         }
+        emit({ stage: "lookup", source: page.source, language, outcome: "published", published, duplicates,
+          deferred: page.items.length - consumed, terminal: consumed === page.items.length && page.nextCursor === null });
         if (consumed < page.items.length) {
           remaining[page.source] = { c: page.cursor, o: consumed };
         } else if (page.nextCursor !== null) {
@@ -406,7 +429,15 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS) {
       const request = source === "mangafire"
         ? { ...input, binding: { ...input.binding, externalWorkId: localId } }
         : input;
-      const page = await adapter.chapters(request);
+      const started = Date.now();
+      emit({ stage: "chapters", source, language, outcome: "started", resumed: input.cursor != null });
+      let page;
+      try { page = await adapter.chapters(request); } catch (error) {
+        const failure = classifyLookupFailure(error);
+        emit({ stage: "chapters", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+          elapsedMs: Math.max(0, Date.now() - started) });
+        throw error;
+      }
       if (!Array.isArray(page?.items) || page.items.length > 16000) {
         throw new Error("MangaAll invalid chapter response");
       }
@@ -433,6 +464,9 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS) {
         requireChapterId(source, id);
         return chapter;
       });
+      emit({ stage: "chapters", source, language, outcome: "received", received: page.items.length,
+        published: items.length, filtered: page.items.length - items.length, terminal: page.nextCursor == null,
+        elapsedMs: Math.max(0, Date.now() - started) });
       return { ...page, items };
     },
     async pages(input) {

@@ -83,7 +83,7 @@ function safeCandidate(source, raw, titles) {
  * For V2, emit a *different* envelope with no V1 "items" property.
  * Host must explicitly validate V2 before consuming it; this is not deployed.
  */
-export function createMangaAllLookupV2Candidate(adapters, enabledSources = SOURCE_ORDER) {
+export function createMangaAllLookupV2Candidate(adapters, enabledSources = SOURCE_ORDER, observe = () => {}) {
   const sourceOrder = validateSourceOrder(enabledSources);
   if (!adapters || typeof adapters !== "object") throw Error("MangaAll adapters required");
   // A single mutable active audit corrupts V2 evidence if a V1 lookup or
@@ -145,7 +145,7 @@ export function createMangaAllLookupV2Candidate(adapters, enabledSources = SOURC
       },
     }];
   }));
-  const router = createMangaAllReading(wrapped, sourceOrder);
+  const router = createMangaAllReading(wrapped, sourceOrder, observe);
 
   return Object.freeze({
     // Source-scoped chapters and pages retain the original router's V1

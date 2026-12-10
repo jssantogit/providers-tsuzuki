@@ -1,0 +1,6 @@
+# Eight-source expansion research
+Scope: existing MangaDex, MangaDot, MangaFire + ComicK, MangaBall, Atsumaru, Kagane, OniSaga. No other sources. CI only after cumulative implementation; intermediate commits skip CI.
+
+Atsumaru (EN), Kagane (EN/PT-BR/PT/ES candidate facets), OniSaga (EN/PT-BR/ES candidate facets) have an explicit injected-transport boundary. The normalized fixture contract is not an upstream DTO, and public web metadata or community extensions do not establish API permission. Real provider-specific transport/DTO mapping remains outstanding. ComicK catalog and MangaBall prototype retain prior gating. No production entrypoint, network origin, DRM flow, or reader grant changed.
+
+Router diagnostics now expose source/facet lookup start, unsupported language, raw count, filtered count, returned count, duplicates, deferred items, terminal cursor, latency and typed transport failure. Chapter transport counts and terminal status also recorded by optional observer. Host bridge still pending; no logs are emitted to Android unless a sink is connected. Fixtures cover eight-source EN, separate Portuguese facets, 403 partial results, pagination and unavailable release rejection; CI not run.
