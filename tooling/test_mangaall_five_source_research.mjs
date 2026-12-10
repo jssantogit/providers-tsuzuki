@@ -22,6 +22,7 @@ const comick=createComickCatalogAdapter(async(method,route,params)=>{
 const ball=createMangaBallAdapter(async(method,route,params,body)=>{
   requests++;
   if(route==="/api/v1/title/search-advanced") return {code:200,data:[{id:"B123",name:"Fixture"}],pagination:{page:1,total_pages:1}};
+  if(route==="/api/v1/title/detail/B123") return {code:200,data:{id:"B123",name:"Fixture",author:[{name:"Writer"}]}};
   assert.equal(method,"POST");
   assert.equal(body.title_id,"B123");
   return {code:200,ALL_CHAPTERS:[{number_float:1,translations:languages.map(lang=>({id:"B-"+lang,language:lang}))}]};

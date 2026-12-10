@@ -1,150 +1,219 @@
-import { safeText, sourceId, chapterNumber, dateMillis } from "../mangadot/modules/http.js";
+import { safeText, sourceId, chapterNumber, dateMillis, trustedImageUrl } from "../mangadot/modules/http.js";
+import { lookupTitleMatches } from "../../router.js";
 
-const FACETS = new Set(["en", "pt-br", "pt", "es"]);
-function facetLang(input) {
-  const language = input?.binding?.facetId;
-  if (!FACETS.has(language)) throw Error("MangaAll unsupported language");
-  return language;
+const SOURCE = "mangaball";
+const ORIGIN = "https://mangaball.com";
+const FACETS = new Set(["en","pt-br","pt","es"]);
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+const MAX_ROWS = 16000;
+const MAX_PAGE_BYTES = 40 * 1024;
+const MAX_PAGE_ROWS = 100;
+
+function facet(value) {
+  if (!FACETS.has(value)) throw Error("MangaAll unsupported language");
+  return value;
 }
-
-const source = "mangaball";
-function cursorPage(cursor) {
-  if (cursor === null || cursor === undefined) return 1;
-  if (!/^[1-9][0-9]{0,2}$/.test(String(cursor))) throw new Error("MangaAll invalid cursor");
-  const page = Number(cursor);
-  if (page > 32) throw new Error("MangaAll invalid cursor");
-  return page;
+function sourceLanguage(raw) {
+  if (typeof raw !== "string" || !raw.trim()) throw Error("MangaAll invalid chapter language");
+  const language = raw.trim().toLowerCase();
+  // The European Portuguese alias is explicit, never infer pt from pt-br.
+  return language === "pt-pt" ? "pt" : language;
 }
 function cleanId(value) {
-  const id = typeof value === "number" ? String(value) : value;
-  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return null;
+  const id = typeof value === "number" && Number.isSafeInteger(value) ? String(value) : value;
+  return typeof id === "string" && ID.test(id) ? id : null;
+}
+function requireId(value) {
+  const id = cleanId(value);
+  if (id === null) throw Error("MangaAll invalid API response");
   return id;
 }
-// Explicitly injected, approved transport only. No default HTTP access.
-export function createMangaBallAdapter(api) {
-  if (typeof api !== "function") throw Error("MangaBall approved transport required");
-  async function lookup(input) {
-  const title = safeText(input?.titles?.[0]);
-  if (!title) throw new Error("MangaAll missing lookup title");
-  if (!FACETS.has(input?.requestedLanguage)) throw Error("MangaAll unsupported language");
-  const page = cursorPage(input?.cursor);
-  const data = await api("GET", "/api/v1/title/search-advanced", [
-    ["keyword", title], ["page", page], ["limit", 24],
-    ["tag_mode", "AND"], ["adult_mode", "no_18"],
-  ]);
-  // MangaBall has used both page/total_pages (older DTO) and
-  // current_page/last_page (documented live responses). The first empty
-  // search page can legitimately have last_page=0; do not treat it as a
-  // network failure or synthesize extra pages.
+function bytes(value) {
+  let count = 0;
+  for (const point of value) {
+    const n = point.codePointAt(0);
+    count += n <= 0x7f ? 1 : n <= 0x7ff ? 2 : n <= 0xffff ? 3 : 4;
+  }
+  return count;
+}
+// Non-authoritative mutable-inventory fingerprint. Continuations only
+// survive an identical response; never use this as an editorial proof.
+function fingerprint(items) {
+  let hash = 2166136261;
+  const text = JSON.stringify(items);
+  for (let i=0;i<text.length;i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(16).padStart(8,"0");
+}
+function aliases(record) {
+  if (record.alternateName == null) return [];
+  if (!Array.isArray(record.alternateName)) throw Error("MangaAll invalid API response");
+  return [...new Set(record.alternateName.map(x => safeText(x)).filter(Boolean))].slice(0,32);
+}
+function authors(record) {
+  if (record.author == null) return [];
+  if (!Array.isArray(record.author)) throw Error("MangaAll invalid API response");
+  return [...new Set(record.author.map(x => safeText(x?.name,160)).filter(Boolean))].slice(0,20);
+}
+function exactPagination(data,page,limit) {
   const paging = data?.pagination;
   const current = paging?.current_page ?? paging?.page;
   const last = paging?.last_page ?? paging?.total_pages;
-  if ((data?.code != null && data.code !== 200) ||
-      !Array.isArray(data?.data) || !paging ||
-      !Number.isInteger(current) || !Number.isInteger(last) ||
-      current !== page || last < 0 || last > 32 ||
-      data.data.length > 24 ||
-      (page < last && data.data.length === 0)) {
-    throw new Error("MangaAll invalid API response");
+  if ((data?.code != null && data.code !== 200) || !Array.isArray(data?.data) ||
+      !Number.isInteger(current) || !Number.isInteger(last) || current !== page ||
+      last < 0 || last > 32 || data.data.length > limit ||
+      (page < last && data.data.length === 0) ||
+      (last === 0 && data.data.length !== 0) || (page > Math.max(1,last))) {
+    throw Error("MangaAll invalid API response");
   }
-  const seen = new Set(), items = [];
-  for (const work of data.data) {
-    const id = cleanId(work?.id), name = safeText(work?.name);
-    if (!id || !name || seen.has(id)) continue;
-    seen.add(id);
-    items.push({
-      externalWorkId: source + ":" + id,
-      title: name, aliases: [], url: "https://mangaball.com/title-detail/" + id, language: null,
-    });
-  }
-  // Search results normally omit aliases even though title detail exposes
-  // alternateName. Enrich only a few candidates when there is no direct exact
-  // match, preserving the Host's strict unique title/alias binding rule.
-  const key = title.replace(/\s+/g, " ").toLowerCase();
-  const directlyMatched = items.some(item =>
-    item.title.replace(/\s+/g, " ").toLowerCase() === key);
-  if (!directlyMatched) {
-    for (const candidate of items.slice(0, 3)) {
-      const id = candidate.externalWorkId.slice(source.length + 1);
-      try {
-        const detail = await api("GET", "/api/v1/title/detail/" + id);
-        const record = detail?.data;
-        if ((detail.code != null && detail.code !== 200) ||
-            !record || String(record.id) !== id || !Array.isArray(record.alternateName)) continue;
-        const seenAliases = new Set([candidate.title.toLowerCase()]);
-        for (const raw of record.alternateName) {
-          const alias = safeText(raw);
-          if (!alias || seenAliases.has(alias.toLowerCase())) continue;
-          seenAliases.add(alias.toLowerCase());
-          candidate.aliases.push(alias);
-          if (candidate.aliases.length >= 32) break;
-        }
-      } catch (error) {
-        // Do not hide an access refusal or retry through another domain.
-        throw error;
-      }
-    }
-  }
-  const nextCursor = page < last ? String(page + 1) : null;
-  return { items, nextCursor };
+  return page < last ? String(page+1) : null;
 }
-async function chapters(input) {
-  const workId = sourceId(source, input?.binding?.externalWorkId);
-  const lang = facetLang(input);
-  if (input?.cursor != null) throw Error("MangaAll invalid cursor");
-  const data = await api("POST", "/api/v1/chapter/chapter-listing-by-title-id", [], { title_id: workId });
-  // The API has two documented response schemas. Older feeds return flat
-  // data: ChapterDto[]; grouped feeds return ALL_CHAPTERS with independent
-  // translations. Never collapse translations solely by chapter number.
-  const grouped = Array.isArray(data?.ALL_CHAPTERS);
-  const rows = grouped ? data.ALL_CHAPTERS : data?.data;
-  if ((data?.code != null && data.code !== 200) ||
-      !Array.isArray(rows) || rows.length > 16000) {
-    throw new Error("MangaAll invalid API response");
-  }
-  const items = [], seen = new Set();
-  function add(row, parent = null) {
-    const id = cleanId(row?.id);
-    const language = row?.language ?? row?.lang;
-    const numeric = parent
-      ? parent.number_float ?? parent.number
-      : row?.number;
-    // Group chapter numbers may be formatted as "Ch. 12".
-    const raw = typeof numeric === "string"
-      ? numeric.replace(/^ch\.\s*/i, "").trim() : numeric;
-    const number = chapterNumber(raw);
-    if (typeof language !== "string") throw Error("MangaAll invalid chapter language");
-    if (language.toLowerCase() !== lang) return;
-    if (!id || seen.has(id)) throw Error("MangaAll invalid chapter identity");
-    if (items.length >= 16000) throw Error("MangaAll invalid API response");
-    const title = safeText(row?.name ?? parent?.title, 3900) || null;
-    const volume = chapterNumber(parent?.volume ?? row?.volume);
-    const validVolume = volume !== null && Number.isInteger(volume) ? volume : null;
-    let label = (validVolume && validVolume > 0 ? "Vol. " + validVolume + " " : "") + (number === null ? "Unnumbered source entry" : "Ch. " + number);
-    if (title) label += " " + title;
-    seen.add(id);
-    items.push({
-      providerChapterId: source + ":" + id, rawLabel: label, rawNumber: number,
-      ...(validVolume ? { volume: validVolume } : {}),
-      title, language: lang, scanlationGroup: safeText(row?.group?.name) || null,
-      releaseDateMillis: dateMillis(row?.created_at ?? parent?.created_at),
-    });
-  }
-  for (const row of rows) {
-    if (grouped) {
-      if (!Array.isArray(row?.translations) || row.translations.length > 64) {
-        throw new Error("MangaAll invalid API response");
-      }
-      for (const translation of row.translations) add(translation, row);
-    } else {
-      add(row);
-    }
-  }
-  return { items, nextCursor: null };
-}
+export function createMangaBallAdapter(api, { allowPages = false } = {}) {
+  if (typeof api !== "function") throw Error("MangaBall transport required");
 
-// Reader delivery is deliberately ungranted: no page or CDN request before
-// permission and exact membership / language checks have been reviewed.
-async function pages() { throw Error("MangaBall Reader not authorized"); }
-return Object.freeze({ lookup, chapters, pages });
+  async function inventory(workId,language) {
+    const data = await api("POST","/api/v1/chapter/chapter-listing-by-title-id",[],{title_id:workId});
+    if (data?.code != null && data.code !== 200) throw Error("MangaAll invalid API response");
+    const grouped=Array.isArray(data?.ALL_CHAPTERS);
+    const rows=grouped?data.ALL_CHAPTERS:data?.data;
+    if (!Array.isArray(rows) || rows.length>MAX_ROWS) throw Error("MangaAll invalid API response");
+    const items=[],seen=new Set();
+    let scanned=0;
+    function add(row,parent) {
+      if (++scanned>MAX_ROWS) throw Error("MangaAll invalid API response");
+      if (row?.title_id != null && String(row.title_id)!==workId) throw Error("MangaAll work mismatch");
+      if (sourceLanguage(row?.language ?? row?.lang)!==language) return;
+      const chapter=requireId(row?.id);
+      if (seen.has(chapter)) throw Error("MangaAll invalid chapter identity");
+      seen.add(chapter);
+      const numeric=parent?parent.number_float??parent.number:row?.number;
+      const raw=typeof numeric==="string"?numeric.replace(/^ch\.\s*/i,"").trim():numeric;
+      const number=chapterNumber(raw);
+      const name=safeText(row?.name??parent?.title,1000)||null;
+      const volume=chapterNumber(parent?.volume??row?.volume);
+      const validVolume=volume!==null&&Number.isInteger(volume)&&volume>0?volume:null;
+      const label=(validVolume===null?"":"Vol. "+validVolume+" ")+(number===null?(name||"Unnumbered source entry"):"Ch. "+number+(name?" - "+name:""));
+      items.push({providerChapterId:SOURCE+":"+chapter,rawLabel:label,rawNumber:number,
+        ...(validVolume===null?{}:{volume:validVolume}),title:name,language,
+        scanlationGroup:safeText(row?.group?.name,160)||null,
+        releaseDateMillis:dateMillis(row?.created_at??parent?.created_at)});
+    }
+    for(const row of rows) {
+      if(grouped) {
+        if(!Array.isArray(row?.translations)||row.translations.length>64) throw Error("MangaAll invalid API response");
+        for(const translation of row.translations) add(translation,row);
+      } else add(row,null);
+    }
+    return items;
+  }
+
+  async function lookup(input) {
+    const language=facet(input?.requestedLanguage);
+    const title=safeText(input?.titles?.[0],256);
+    if(!title) throw Error("MangaAll missing lookup title");
+    const cursor=input?.cursor;
+    if(cursor!=null&&(typeof cursor!=="string"||! /^[1-9][0-9]?$/.test(cursor))) throw Error("MangaAll invalid cursor");
+    const page=cursor==null?1:Number(cursor);
+    if(page>32) throw Error("MangaAll invalid cursor");
+    const data=await api("GET","/api/v1/title/search-advanced",[
+      ["keyword",title],["page",page],["limit",24],["tag_mode","AND"],["adult_mode","no_18"],
+    ]);
+    const nextCursor=exactPagination(data,page,24);
+    const seen=new Set(),items=[];
+    let detailsUsed=0,previews=0;
+    for(const row of data.data) {
+      const id=cleanId(row?.id),name=safeText(row?.name,160);
+      if(!id||!name) continue;
+      if(seen.has(id)) throw Error("MangaAll invalid API response");
+      seen.add(id);
+      const item={externalWorkId:SOURCE+":"+id,title:name,aliases:aliases(row),url:ORIGIN+"/title-detail/"+id,language:null};
+      const exact=lookupTitleMatches([title],item);
+      if(detailsUsed<3&&(exact||items.length===0)) {
+        detailsUsed++;
+        const detail=await api("GET","/api/v1/title/detail/"+id);
+        const record=detail?.data;
+        if((detail?.code!=null&&detail.code!==200)||String(record?.id)!==id||!safeText(record?.name)) {
+          throw Error("MangaAll invalid API response");
+        }
+        item.title=safeText(record.name,160);
+        item.aliases=aliases(record);
+        if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) {
+          item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
+        }
+        if(input?.editorialEvidenceVersion===1||input?.diagnosticsVersion===2) item.authors=authors(record);
+        if(input?.coverageEvidenceVersion===1&&item.authors?.length&&
+            lookupTitleMatches([title],item)&&previews<1) {
+          previews++;
+          const rows=await inventory(id,language);
+          const numbers=rows.map(x=>x.rawNumber).filter(x=>x!==null).map(x=>Math.round(x*1000));
+          item.coverageOutcome=rows.length?"OBSERVED":"EMPTY";
+          item.coverageObservedCount=Math.min(rows.length,200);
+          item.coverageHasMore=rows.length>200;
+          if(numbers.length) {
+            item.coverageMinMilli=Math.min(...numbers);
+            item.coverageMaxMilli=Math.max(...numbers);
+          }
+        }
+      } else if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) {
+        item.detailOutcome="SKIPPED_IRRELEVANT";
+      }
+      items.push(item);
+    }
+    return {items,nextCursor};
+  }
+
+  async function chapters(input) {
+    const work=sourceId(SOURCE,input?.binding?.externalWorkId);
+    const language=facet(input?.binding?.facetId);
+    const prefix="b1:"+work+":"+language+":";
+    let offset=0,expected=null;
+    if(input?.cursor!=null) {
+      if(typeof input.cursor!=="string"||!input.cursor.startsWith(prefix)) throw Error("MangaAll invalid cursor");
+      const match=/^([a-f0-9]{8}):([1-9][0-9]{0,4})$/.exec(input.cursor.slice(prefix.length));
+      if(!match||Number(match[2])>=MAX_ROWS) throw Error("MangaAll invalid cursor");
+      expected=match[1];offset=Number(match[2]);
+    }
+    const items=await inventory(work,language),generation=fingerprint(items);
+    if(expected!==null&&(generation!==expected||offset>=items.length)) throw Error("MangaAll inventory changed");
+    const page=[];
+    let used=0;
+    for(let index=offset;index<items.length&&page.length<MAX_PAGE_ROWS;index++) {
+      const size=bytes(JSON.stringify(items[index]))+1;
+      if(size>MAX_PAGE_BYTES) throw Error("MangaAll invalid response size");
+      if(used+size>MAX_PAGE_BYTES) break;
+      page.push(items[index]);used+=size;
+    }
+    const next=offset+page.length;
+    return {items:page,nextCursor:next<items.length?prefix+generation+":"+next:null};
+  }
+
+  async function pages(input) {
+    if(!allowPages) throw Error("MangaBall Reader not authorized");
+    const work=sourceId(SOURCE,input?.binding?.externalWorkId);
+    const language=facet(input?.binding?.facetId);
+    const chapter=sourceId(SOURCE,input?.providerChapterId);
+    const response=await api("GET","/api/v1/chapter-detail",[["chapter_id",chapter]]);
+    const record=response?.data?.chapter;
+    if((response?.code!=null&&response.code!==200)||!record) throw Error("MangaAll invalid API response");
+    if(record.id!=null&&String(record.id)!==chapter) throw Error("MangaAll chapter identity mismatch");
+    if(record.title_id!=null&&String(record.title_id)!==work) throw Error("MangaAll work mismatch");
+    const declared=record.language??record.lang;
+    if(declared!=null&&sourceLanguage(declared)!==language) throw Error("MangaAll chapter language mismatch");
+    if(record.title_id==null||declared==null||record.id==null) {
+      // All three identities must be established. No cross-work or language
+      // fallback, even when the detail endpoint omits nullable fields.
+      const rows=await inventory(work,language);
+      if(!rows.some(x=>x.providerChapterId===SOURCE+":"+chapter)) throw Error("MangaAll work or language mismatch");
+    }
+    if(!Array.isArray(record.pages)||record.pages.length===0||record.pages.length>5000) throw Error("MangaAll invalid page metadata");
+    const seen=new Set();
+    const result=record.pages.map(raw=>{
+      const url=trustedImageUrl(raw,ORIGIN);
+      if(seen.has(url)) throw Error("MangaAll duplicate page");
+      seen.add(url);
+      return {url,headers:{Referer:ORIGIN+"/"}};
+    });
+    if(bytes(JSON.stringify(result))>MAX_PAGE_BYTES) throw Error("MangaAll invalid response size");
+    return {type:"page_list",pages:result};
+  }
+  return Object.freeze({lookup,chapters,pages});
 }

@@ -1,0 +1,69 @@
+{
+  "manifestVersion": 1,
+  "id": "app.tsuzuki.mangaall",
+  "name": "MangaAll",
+  "version": {
+    "name": "0.6.2-dev",
+    "code": 13
+  },
+  "minHostApi": 2,
+  "entrypoint": "main.js",
+  "capabilities": [
+    {
+      "id": "reading.lookup",
+      "version": 1
+    },
+    {
+      "id": "reading.chapters",
+      "version": 1
+    },
+    {
+      "id": "reading.pages",
+      "version": 1
+    }
+  ],
+  "permissions": {
+    "network": {
+      "origins": [
+        "https://api.mangadex.org",
+        "https://uploads.mangadex.org",
+        "https://*.mangadex.network",
+        "https://mangadot.net",
+        "https://mangafire.to",
+        "https://*.mangafire.to",
+        "https://mfcdn.cc",
+        "https://*.mfcdn.cc",
+        "https://mfcdn.nl",
+        "https://*.mfcdn.nl",
+        "https://mfcdn1.xyz",
+        "https://*.mfcdn1.xyz",
+        "https://mfcdn2.xyz",
+        "https://*.mfcdn2.xyz",
+        "https://mfcdn3.xyz",
+        "https://*.mfcdn3.xyz",
+        "https://mangaball.com",
+        "https://*.poke-black-and-white.net",
+        "https://*.red-and-blue.net"
+      ],
+      "localNetwork": false
+    },
+    "browser": {
+      "origins": []
+    },
+    "storage": {
+      "enabled": false
+    },
+    "secrets": [],
+    "mangaAllChapterSnapshot": {
+      "enabled": true
+    }
+  },
+  "contentLanguages": [
+    "en",
+    "pt-br",
+    "pt",
+    "es"
+  ],
+  "settings": [],
+  "publication": "development"
+}
