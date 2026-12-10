@@ -67,6 +67,12 @@ function exactPagination(data,page,limit) {
   }
   return page < last ? String(page+1) : null;
 }
+function detailTransportFailure(error) {
+  const match = /^MangaAll HTTP ([1-5][0-9]{2})$/.exec(error?.message || "");
+  const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : match ? Number(match[1]) : null;
+  if (status === null || !(status === 408 || status === 429 || status === 401 || status === 403 || status >= 500)) return null;
+  return { restricted: [401,403,429].includes(status) };
+}
 export function createMangaBallAdapter(api, { allowPages = false } = {}) {
   if (typeof api !== "function") throw Error("MangaBall transport required");
 
@@ -119,7 +125,7 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
     ]);
     const nextCursor=exactPagination(data,page,24);
     const seen=new Set(),items=[];
-    let detailsUsed=0,previews=0;
+    let detailsUsed=0,previews=0,detailRestricted=false;
     for(const row of data.data) {
       const id=cleanId(row?.id),name=safeText(row?.name,160);
       if(!id||!name) throw Error("MangaAll invalid API response");
@@ -127,9 +133,24 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
       seen.add(id);
       const item={externalWorkId:SOURCE+":"+id,title:name,aliases:aliases(row),url:ORIGIN+"/title-detail/"+id,language:null};
       const exact=lookupTitleMatches([title],item);
+      if(detailRestricted) {
+        if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) item.detailOutcome="DETAIL_FAILED";
+        items.push(item);
+        continue;
+      }
       if(detailsUsed<3&&(exact||items.length===0)) {
         detailsUsed++;
-        const detail=await api("GET","/api/v1/title/detail/"+id);
+        let detail;
+        try {
+          detail=await api("GET","/api/v1/title/detail/"+id);
+        } catch(error) {
+          const failure=detailTransportFailure(error);
+          if(!failure) throw error;
+          detailRestricted=failure.restricted;
+          if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) item.detailOutcome="DETAIL_FAILED";
+          items.push(item);
+          continue;
+        }
         const record=detail?.data;
         if((detail?.code!=null&&detail.code!==200)||String(record?.id)!==id||!safeText(record?.name)) {
           throw Error("MangaAll invalid API response");
@@ -143,7 +164,17 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
         if(input?.coverageEvidenceVersion===1&&item.authors?.length&&
             lookupTitleMatches([title],item)&&previews<1) {
           previews++;
-          const rows=await inventory(id,language);
+          let rows;
+          try {
+            rows=await inventory(id,language);
+          } catch(error) {
+            const failure=detailTransportFailure(error);
+            if(!failure) throw error;
+            detailRestricted=failure.restricted;
+            // Coverage remains unknown: never publish a complete empty inventory.
+            items.push(item);
+            continue;
+          }
           // Coverage range describes the same bounded preview as its count.
           const numbers=rows.slice(0,200).map(x=>x.rawNumber).filter(x=>x!==null).map(x=>Math.round(x*1000));
           item.coverageOutcome=rows.length?"OBSERVED":"EMPTY";

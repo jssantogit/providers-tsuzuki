@@ -21,6 +21,12 @@ function textList(rows, field) {
   if (!Array.isArray(rows)) return [];
   return [...new Set(rows.map(row => safeText(row?.[field])).filter(Boolean))].slice(0,32);
 }
+function detailTransportFailure(error) {
+  const match = /^MangaAll HTTP ([1-5][0-9]{2})$/.exec(error?.message || "");
+  const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : match ? Number(match[1]) : null;
+  if (status === null || !(status === 408 || status === 429 || status === 401 || status === 403 || status >= 500)) return null;
+  return { restricted: [401,403,429].includes(status) };
+}
 export function createComickCatalogAdapter(api) {
   if (typeof api !== "function") throw Error("Comick catalog transport required");
   async function lookup(input) {
@@ -33,13 +39,17 @@ export function createComickCatalogAdapter(api) {
     const rows = await api("GET","/v1.0/search/",[["q",title],["limit",LIMIT]]);
     if (!Array.isArray(rows) || rows.length >= LIMIT) throw Error("MangaAll invalid API response");
     const items = [], seen = new Set();
-    let detailCalls = 0;
+    let detailCalls = 0, detailRestricted = false;
     for (const row of rows) {
       const hid = id(row?.hid), name = safeText(row?.title);
       if (!name || seen.has(hid)) throw Error("MangaAll invalid API response");
       seen.add(hid);
       const candidate = { externalWorkId:SOURCE+":"+hid, title:name, language:null };
       const exact = lookupTitleMatches([title],candidate);
+      if (detailRestricted) {
+        items.push({ ...candidate, detailOutcome:"DETAIL_FAILED" });
+        continue;
+      }
       if (detailCalls >= 3 || (!exact && items.length !== 0)) {
         items.push({ ...candidate, detailOutcome:exact?"BUDGET_EXHAUSTED":"SKIPPED_IRRELEVANT" });
         continue;
@@ -47,7 +57,16 @@ export function createComickCatalogAdapter(api) {
       detailCalls++;
       // Source detail must identify the exact same HID; preserve aliases
       // and original credit spellings, never treat rank as authority.
-      const details = await api("GET","/v1.0/comic/"+hid,[]);
+      let details;
+      try {
+        details = await api("GET","/v1.0/comic/"+hid,[]);
+      } catch (error) {
+        const failure = detailTransportFailure(error);
+        if (!failure) throw error;
+        detailRestricted = failure.restricted;
+        items.push({ ...candidate, detailOutcome:"DETAIL_FAILED" });
+        continue;
+      }
       if (details?.comic?.hid !== hid) throw Error("MangaAll invalid API response");
       const slug = id(details.comic.slug);
       const verifiedTitle = safeText(details.comic.title);
