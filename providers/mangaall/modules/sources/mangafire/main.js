@@ -610,6 +610,7 @@ async function pages(input) {
 
 export default {
   reading: {
+    readingReady: true,
     lookup,
     chapters,
     pages,
