@@ -13,3 +13,6 @@ Implemented a separate, read-only transport targeting the documented public Cata
 
 ## Regression entrypoint
 `npm run test:mangaall-expansion` runs the eight accumulated fixture suites against the checked-out source tree. `npm test` now includes this target. No network requests are made by these injected-transport fixtures. Tests have not yet been executed; CI remains deferred until the cumulative implementation is ready.
+
+## Direct Atsumaru candidate
+Implemented public search, chapter inventory and direct page-list contract from independently observed endpoint conventions in https://github.com/trashpenguin/seanime-extensions/blob/main/atsumaru/provider.js. English only initially. Strict work/chapter binding, page ordering, CDN allowlist and terminal pagination; no bypass of HTTP restrictions. Explicit opt-in research factory accepts an injected HTTP transport. Android manifest, signed package and source grants unchanged; live validation, author corroboration and Host activation remain pending. New regression added, not CI-executed.

@@ -3,6 +3,7 @@ import { createMangaAllLookupV2Candidate } from "./v2-candidate.js";
 import { EXPERIMENTAL_SOURCE_IDS } from "./router.js";
 import { createComickCatalogAdapter } from "./sources/comick/catalog.js";
 import { createMangaBallAdapter } from "./sources/mangaball/catalog.js";
+import { createAtsumaruAdapter } from "./sources/atsumaru/reading.js";
 import { createExperimentalCatalogAdapter } from "./sources/experimental-contract.js";
 
 // Research registry is independent of authorized runtime capabilities.
@@ -13,7 +14,7 @@ export function createEightSourceResearch(existing, transports = {}, sink) {
   const factories = {
     comick: transport => createComickCatalogAdapter(transport),
     mangaball: transport => createMangaBallAdapter(transport),
-    atsumaru: transport => createExperimentalCatalogAdapter("atsumaru", transport),
+    atsumaru: transport => typeof transport === "function" ? createAtsumaruAdapter(transport) : createExperimentalCatalogAdapter("atsumaru", transport),
     kagane: transport => createExperimentalCatalogAdapter("kagane", transport),
     onisaga: transport => createExperimentalCatalogAdapter("onisaga", transport),
   };
@@ -26,7 +27,7 @@ export function createEightSourceResearch(existing, transports = {}, sink) {
       continue;
     }
     adapters[source] = factory(transport);
-    status[source] = "CATALOG_CONTRACT_ONLY";
+    status[source] = source === "atsumaru" && typeof transport === "function" ? "DIRECT_READER_CANDIDATE" : "CATALOG_CONTRACT_ONLY";
   }
   const active = EXPERIMENTAL_SOURCE_IDS.filter(source => Object.hasOwn(adapters, source));
   const reading = withRouterTelemetry(observe => createMangaAllLookupV2Candidate(adapters, active, observe), sink);
