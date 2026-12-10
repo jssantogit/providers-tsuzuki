@@ -1,0 +1,30 @@
+name: MangaALL candidate catalog preflight (metadata only)
+on:
+  push:
+    branches: ['probe/mangaall-expansion-preflight-20261210']
+    paths:
+      - '.github/workflows/mangaall-expansion-preflight.yml'
+      - 'tooling/mangaall_expansion_preflight.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Offline checks
+        run: python3 tooling/mangaall_expansion_preflight.py --self-test
+      - name: Public catalog reachability and metadata only
+        run: python3 tooling/mangaall_expansion_preflight.py
+      - name: Preserve diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-expansion-preflight
+          path: mangaall-expansion-preflight.json
+          if-no-files-found: error
+          retention-days: 14
