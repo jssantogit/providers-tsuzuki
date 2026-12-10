@@ -53,7 +53,7 @@ globalThis.tsuzuki = {
         relationships:[{type:"manga",id:dexWork}],
       }});
       if(u.pathname==="/at-home/server/"+dexChapter) return reply({
-        baseUrl:"https://uploads.mangadex.org",chapter:{hash:"1234567890abcdef",data:["page.png"]},
+        result:"ok",baseUrl:"https://uploads.mangadex.org",chapter:{hash:"1234567890abcdef",data:["page.png"]},
       });
     }
     if(u.hostname==="mangadot.net"){
@@ -123,6 +123,10 @@ for(const language of ["en","pt-br","es","pt"]){
   const partial=await reading.lookup({titles:["Fixture"],requestedLanguage:facet});
   assert.equal(partial.items.length,2);
   assert.ok(partial.nextCursor);
+  const requestCount=requests.length;
+  await assert.rejects(reading.lookup({titles:["Fixture"],requestedLanguage:facet==="en"?"pt-br":"en",
+    cursor:partial.nextCursor}),/cursor/i);
+  assert.equal(requests.length,requestCount);
   const failure=await reading.lookup({titles:["Fixture"],requestedLanguage:facet,cursor:partial.nextCursor});
   assert.equal(failure.lookupFailureCode,"CHALLENGE_BLOCKED");
   fireFail=false;
