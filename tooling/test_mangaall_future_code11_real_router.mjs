@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 // Runs exclusively on an extracted, in-memory generated unsigned ZIP. This
@@ -7,6 +8,8 @@ import { pathToFileURL } from "node:url";
 // and a future-only MangaDot chapter wrapper. No isolated substitute router.
 const staging = process.argv[2];
 assert.ok(staging && path.isAbsolute(staging));
+const version = JSON.parse(readFileSync(path.join(staging, "manifest.json"), "utf8")).version.code;
+assert.ok([11, 12].includes(version));
 const requests = [];
 let nativeStart = 0;
 let nativeNext = 0;
@@ -150,7 +153,7 @@ await assert.rejects(
 );
 await assert.rejects(
   unified.reading.chapters({
-    binding: { providerId: "app.tsuzuki.mangaall", externalWorkId: "mangafire:sample", facetId: "pt-br" },
+    binding: { providerId: "app.tsuzuki.mangaall", externalWorkId: "mangafire:sample", facetId: version === 12 ? "fr" : "pt-br" },
   }),
   /unsupported language/i,
 );
