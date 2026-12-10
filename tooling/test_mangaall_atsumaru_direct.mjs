@@ -3,19 +3,34 @@ import path from "node:path";
 import {pathToFileURL} from "node:url";
 const root=process.argv[2]??"providers/mangaall";
 const {createAtsumaruAdapter}=await import(pathToFileURL(path.join(root,"modules/sources/atsumaru/reading.js")).href);
-let changed=false, foreign=false, blocked=false, wrongWork=false, invalidNumber=false;
+let changed=false, foreign=false, blocked=false, wrongWork=false, invalidNumber=false, implicit=false, promo=false, novel=false, detailFails=false;
 const calls=[];
 const adapter=createAtsumaruAdapter(async(method,route,query,body,referer)=>{
   calls.push({route,referer});
   assert.equal(method,"GET");
   if(blocked)throw Object.assign(Error("MangaAll HTTP 403"),{httpStatus:403});
   if(route.includes("documents/search"))return {found:1,hits:[{document:{id:"work",title:"Fixture",englishTitle:"Fixture EN"}}]};
+  if(route==="/api/manga/page") {
+    assert.deepEqual(query,[["id","work"]]);
+    if(detailFails)throw Error("temporary detail failure");
+    return {mangaPage:{id:"work",title:"Fixture",type:novel?"Novel":"Manga",authors:[{name:"Writer",type:"Author"},{name:"Illustrator",type:"Artist"}],otherNames:["Fixture EN"]}};
+  }
   if(route.includes("allChapters"))return {chapters:Array.from({length:105},(_,i)=>({id:"c"+i,number:i+1,title:changed?"Changed":"Fixture",mangaId:"work"}))};
   assert.equal(route,"/api/read/chapter");
+  if(promo)return {readChapter:{pages:[{image:"/static/promo/limit.webp"}]}};
+  if(implicit)return {readChapter:{pages:[{image:"/static/one.webp"},{image:"/static/two.webp"}]}};
   return {readChapter:{id:"c0",mangaId:wrongWork?"other":"work",pages:[{number:2,image:foreign?"https://foreign.invalid/1":"//cdn.atsu.moe/static/two.webp"},{number:invalidNumber?null:1,image:"/static/one.webp"}]}};
 });
-const lookup=await adapter.lookup({titles:["Fixture"],requestedLanguage:"en"});
+const lookup=await adapter.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1});
+assert.deepEqual(lookup.items[0].authors,["Writer"]);
+assert.equal(lookup.items[0].coverageObservedCount,105);
+assert.equal(lookup.items[0].coverageOutcome,"OBSERVED");
 assert.equal(lookup.items[0].externalWorkId,"atsumaru:work");
+novel=true;
+assert.equal((await adapter.lookup({titles:["Fixture"],requestedLanguage:"en"})).items.length,0);
+novel=false;detailFails=true;
+assert.equal((await adapter.lookup({titles:["Fixture"],requestedLanguage:"en"})).items[0].detailOutcome,"DETAIL_FAILED");
+detailFails=false;
 const binding={externalWorkId:"atsumaru:work",facetId:"en"};
 const first=await adapter.chapters({binding});
 assert.equal(first.items.length,100);
