@@ -369,32 +369,51 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
       const items = [];
       const seen = new Set();
       let serializedItemBytes = 0;
-      for (const page of successful) {
-        let consumed = page.offset;
-        let published = 0, duplicates = 0;
-        for (let index = page.offset; index < page.items.length; index++) {
-          const item = page.items[index];
-          if (seen.has(item.externalWorkId)) {
-            duplicates++;
-            consumed++;
-            continue;
-          }
-          const encodedLength = utf8ByteLength(JSON.stringify(item)) + 1;
-          if (encodedLength > MAX_LOOKUP_RESULT_BYTES) {
-            throw new Error("MangaAll single source candidate exceeds Host result budget");
-          }
-          if (items.length >= MAX_HOST_PAGE_ITEMS ||
-              serializedItemBytes + encodedLength > MAX_LOOKUP_RESULT_BYTES) {
-            // Keep the cursor at the first *unreturned* item in this exact
-            // source page. No alias truncation or accidental unique binding.
-            break;
-          }
-          serializedItemBytes += encodedLength;
-          seen.add(item.externalWorkId);
-          items.push(item);
-          published++;
-          consumed++;
+      // Interleave expanded-source output so a large first source cannot
+      // monopolize the Host byte budget. Preserve each exact source offset.
+      // Keep the legacy three-source ordering for existing package contracts.
+      const states = successful.map(page => ({
+        page, consumed: page.offset, published: 0, duplicates: 0, blocked: false,
+      }));
+      const consume = state => {
+        const { page } = state;
+        if (state.blocked || state.consumed >= page.items.length) return false;
+        const item = page.items[state.consumed];
+        if (seen.has(item.externalWorkId)) {
+          state.duplicates++;
+          state.consumed++;
+          return true;
         }
+        const encodedLength = utf8ByteLength(JSON.stringify(item)) + 1;
+        if (encodedLength > MAX_LOOKUP_RESULT_BYTES) {
+          throw new Error("MangaAll single source candidate exceeds Host result budget");
+        }
+        if (items.length >= MAX_HOST_PAGE_ITEMS ||
+            serializedItemBytes + encodedLength > MAX_LOOKUP_RESULT_BYTES) {
+          state.blocked = true;
+          return false;
+        }
+        serializedItemBytes += encodedLength;
+        seen.add(item.externalWorkId);
+        items.push(item);
+        state.published++;
+        state.consumed++;
+        return true;
+      };
+      if (sourceIds.length > SOURCE_IDS.length) {
+        let advanced;
+        do {
+          advanced = false;
+          for (const state of states) {
+            if (consume(state)) advanced = true;
+          }
+        } while (advanced);
+      } else {
+        for (const state of states) {
+          while (consume(state)) {}
+        }
+      }
+      for (const { page, consumed, published, duplicates } of states) {
         await emit({ stage: "lookup", source: page.source, language, outcome: "published", published, duplicates,
           deferred: page.items.length - consumed, terminal: consumed === page.items.length && page.nextCursor === null });
         if (consumed < page.items.length) {
