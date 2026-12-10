@@ -3,14 +3,16 @@ import path from "node:path";
 import {pathToFileURL} from "node:url";
 const root=process.argv[2]??"providers/mangaall";
 const {createAtsumaruAdapter}=await import(pathToFileURL(path.join(root,"modules/sources/atsumaru/reading.js")).href);
-let changed=false, foreign=false, blocked=false;
-const adapter=createAtsumaruAdapter(async(method,route,query)=>{
+let changed=false, foreign=false, blocked=false, wrongWork=false, invalidNumber=false;
+const calls=[];
+const adapter=createAtsumaruAdapter(async(method,route,query,body,referer)=>{
+  calls.push({route,referer});
   assert.equal(method,"GET");
   if(blocked)throw Object.assign(Error("MangaAll HTTP 403"),{httpStatus:403});
   if(route.includes("documents/search"))return {found:1,hits:[{document:{id:"work",title:"Fixture",englishTitle:"Fixture EN"}}]};
   if(route.includes("allChapters"))return {chapters:Array.from({length:105},(_,i)=>({id:"c"+i,number:i+1,title:changed?"Changed":"Fixture",mangaId:"work"}))};
   assert.equal(route,"/api/read/chapter");
-  return {readChapter:{id:"c0",pages:[{number:2,image:foreign?"https://foreign.invalid/1":"/static/two.webp"},{number:1,image:"/static/one.webp"}]}};
+  return {readChapter:{id:"c0",mangaId:wrongWork?"other":"work",pages:[{number:2,image:foreign?"https://foreign.invalid/1":"//cdn.atsu.moe/static/two.webp"},{number:invalidNumber?null:1,image:"/static/one.webp"}]}};
 });
 const lookup=await adapter.lookup({titles:["Fixture"],requestedLanguage:"en"});
 assert.equal(lookup.items[0].externalWorkId,"atsumaru:work");
@@ -24,6 +26,15 @@ await assert.rejects(adapter.chapters({binding,cursor:first.nextCursor}),/invent
 changed=false;
 const delivery=await adapter.pages({binding,providerChapterId:"atsumaru:work:c0"});
 assert.equal(delivery.pages[0].url,"https://cdn.atsu.moe/static/one.webp");
+assert.equal(delivery.pages[1].url,"https://cdn.atsu.moe/static/two.webp");
+assert.equal(delivery.pages[0].headers.Referer,"https://atsu.moe/read/work/c0");
+assert.equal(calls.at(-1).referer,"https://atsu.moe/read/work/c0");
+wrongWork=true;
+await assert.rejects(adapter.pages({binding,providerChapterId:"atsumaru:work:c0"}),/invalid API response/);
+wrongWork=false;invalidNumber=true;
+await assert.rejects(adapter.pages({binding,providerChapterId:"atsumaru:work:c0"}),/invalid page metadata/);
+invalidNumber=false;
+
 await assert.rejects(adapter.pages({binding,providerChapterId:"atsumaru:wrong:c0"}),/source mismatch/);
 foreign=true;
 await assert.rejects(adapter.pages({binding,providerChapterId:"atsumaru:work:c0"}),/untrusted image origin/);
