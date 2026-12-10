@@ -68,12 +68,13 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
   }
   function scopeFor(data, lang) {
     const reading = data.reading;
-    const scopes = reading.languages.filter(s => s?.language === lang && s.readableUnits > 0);
-    for (const scope of scopes) {
+    const matching = reading.languages.filter(s => s?.language === lang);
+    for (const scope of matching) {
       requireId(scope.streamId);
       if (scope.editionId != null) requireId(scope.editionId);
-      if (!Number.isInteger(scope.readableUnits) || scope.readableUnits > MAX_ROWS) throw Error("MangaAll invalid API response");
+      if (!Number.isInteger(scope.readableUnits) || scope.readableUnits < 0 || scope.readableUnits > MAX_ROWS) throw Error("MangaAll invalid API response");
     }
+    const scopes = matching.filter(s => s.readableUnits > 0);
     if (!scopes.length) return null;
     if (scopes.length === 1) return scopes[0];
     const preferred = scopes.filter(s => s.streamId === reading.defaultScope?.streamId &&
