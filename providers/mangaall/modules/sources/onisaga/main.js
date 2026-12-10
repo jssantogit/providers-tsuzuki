@@ -44,7 +44,7 @@ function fingerprint(rows) {
 function trustedImage(raw) {
   if (typeof raw !== "string" || !raw || raw.length > 2048 ||
       /[\\\x00-\x20\x7f]/u.test(raw) || /%(?:2e|2f|5c)/i.test(raw)) throw Error("MangaAll untrusted image origin");
-  const value = raw.startsWith("/") && !raw.startsWith("//") ? CDN + raw : raw;
+  const value = raw.startsWith("/") && !raw.startsWith("//") ? ORIGIN + raw : raw;
   const match = /^(https:\/\/[a-z0-9.-]+)(\/[^?#]*)(?:\?[^#]*)?$/u.exec(value);
   if (!match || ![ORIGIN, CDN].includes(match[1]) ||
       match[2].split("/").some(x => x === "." || x === "..")) throw Error("MangaAll untrusted image origin");
