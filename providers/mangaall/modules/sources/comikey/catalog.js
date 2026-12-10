@@ -107,10 +107,10 @@ export function createComikeyCatalogAdapter({searchDocument=publicComikeySearch,
       rows.push({providerChapterId:SOURCE+":"+b.site+":"+b.id+":"+row.id,
         rawLabel:title,rawNumber:number,title,language:b.lang,scanlationGroup:null,releaseDateMillis:date});
     }
-    return rows;
+    return {rows,link,format:detail.format};
   }
   async function chapters(input) {
-    const b=binding(input),rows=await inventory(input);
+    const b=binding(input),{rows}=await inventory(input);
     let h=2166136261;
     const serialized=JSON.stringify(rows);
     for(let i=0;i<serialized.length;i++)h=Math.imul(h^serialized.charCodeAt(i),16777619);
@@ -132,6 +132,22 @@ export function createComikeyCatalogAdapter({searchDocument=publicComikeySearch,
     const next=offset+items.length;
     return {items,nextCursor:next<rows.length?prefix+next:null};
   }
+  // Ordinary navigation to the publisher's own reader. This is deliberately
+  // NOT a page list or a grant to extract protected resources.
+  async function officialReaderTarget(input) {
+    const b=binding(input),{rows,link,format}=await inventory(input);
+    const row=rows.find(x=>x.providerChapterId===input.providerChapterId);
+    if(!row)throw Error("Comikey episode not available in public inventory");
+    const rawId=row.providerChapterId.slice((SOURCE+":"+b.site+":"+b.id+":").length);
+    const episodeId=rawId.includes("-")?rawId.slice(rawId.indexOf("-")+1):rawId;
+    if(!/^[A-Za-z0-9]{1,64}$/.test(episodeId)||!Number.isFinite(row.rawNumber)||
+       row.rawNumber<0||row.rawNumber>1000000)throw Error("MangaAll invalid chapter ID");
+    const number=String(row.rawNumber);
+    if(!/^\d+(?:\.\d{1,3})?$/.test(number))throw Error("MangaAll invalid chapter ID");
+    const chapterPrefix=format===2?"episode":b.site==="global"&&b.lang==="es"?"capitulo-espanol":
+      b.site==="global"&&b.lang==="pt-br"?"capitulo-portugues":"chapter";
+    return {type:"official_reader_url",url:SITES[b.site]+"/read/"+link.slug+"/"+episodeId+"/"+chapterPrefix+"-"+number.replace(".","-")+"/"};
+  }
   async function pages(){throw Error("Comikey official Reader transport unavailable")}
-  return Object.freeze({lookup,chapters,pages,readingReady:false});
+  return Object.freeze({lookup,chapters,pages,officialReaderTarget,readingReady:false});
 }
