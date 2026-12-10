@@ -1,0 +1,5 @@
+# ComicK and MangaBall — cumulative contract review
+
+- ComicK: official developer documentation https://comick.dev/docs describes public Catalog API including reader-image metadata. The exact deployed explorer DTO and delivery rights have not been validated. Existing catalog transport remains injected and Reader disabled. Fixed false terminal pagination when last page contains fewer rows than declared; explicit bounded inventory maximum; retain volume; distinguish verified detail from page permission. Do not assume total reflects authorized releases.
+- MangaBall: https://mangaball.com/article/site-rule explicitly requires API approval for automated scraping. Existing transport remains injected; no live requests or origins added. Fixed silent malformed lookup-row loss, mislabeled exact matches skipped by detail budget, and preview count/range discrepancy. Group variants and PT/PT-BR distinction remain intact; test inventory generation changes and cross-facet cursor rejection.
+- Both: fixture regressions added; not run in CI. Existing signed package and main unchanged. Real service transport/DTO and delivery permission remain blockers to activation.

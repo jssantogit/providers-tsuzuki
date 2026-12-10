@@ -122,7 +122,7 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
     let detailsUsed=0,previews=0;
     for(const row of data.data) {
       const id=cleanId(row?.id),name=safeText(row?.name,160);
-      if(!id||!name) continue;
+      if(!id||!name) throw Error("MangaAll invalid API response");
       if(seen.has(id)) throw Error("MangaAll invalid API response");
       seen.add(id);
       const item={externalWorkId:SOURCE+":"+id,title:name,aliases:aliases(row),url:ORIGIN+"/title-detail/"+id,language:null};
@@ -144,7 +144,8 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
             lookupTitleMatches([title],item)&&previews<1) {
           previews++;
           const rows=await inventory(id,language);
-          const numbers=rows.map(x=>x.rawNumber).filter(x=>x!==null).map(x=>Math.round(x*1000));
+          // Coverage range describes the same bounded preview as its count.
+          const numbers=rows.slice(0,200).map(x=>x.rawNumber).filter(x=>x!==null).map(x=>Math.round(x*1000));
           item.coverageOutcome=rows.length?"OBSERVED":"EMPTY";
           item.coverageObservedCount=Math.min(rows.length,200);
           item.coverageHasMore=rows.length>200;
@@ -154,7 +155,7 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
           }
         }
       } else if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) {
-        item.detailOutcome="SKIPPED_IRRELEVANT";
+        item.detailOutcome=exact?"BUDGET_EXHAUSTED":"SKIPPED_IRRELEVANT";
       }
       items.push(item);
     }

@@ -6,6 +6,8 @@ const SOURCE = "comick";
 const LANGS = new Set(["en","pt-br","pt","es"]);
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const LIMIT = 30;
+const MAX_ROWS = 16000;
+const MAX_PAGES = Math.ceil(MAX_ROWS / LIMIT);
 function facet(value) {
   if (!LANGS.has(value)) throw Error("MangaAll unsupported language");
   return value;
@@ -46,8 +48,8 @@ export function createComickCatalogAdapter(api) {
         aliases:[...new Set([name,...textList(details.comic.md_titles,"title")])].filter(x=>x!==verifiedTitle).slice(0,32),
         authors:textList(details.authors,"name"),
         url:"https://comick.dev/comic/"+slug,language:null,
-        // Catalog observations are not reading availability.
-        detailOutcome:"DETAIL_FAILED",
+        // Verified detail identifies metadata only; never grants Reader access.
+        detailOutcome:textList(details.comic.md_titles,"title").length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES",
       });
     }
     return {items,nextCursor:null};
@@ -60,13 +62,18 @@ export function createComickCatalogAdapter(api) {
     if(cursor!=null && (typeof cursor!=="string" || !cursor.startsWith(prefix) ||
         !/^[1-9][0-9]{0,2}$/.test(cursor.slice(prefix.length)))) throw Error("MangaAll invalid cursor");
     const page=cursor==null?1:Number(cursor.slice(prefix.length));
-    if(page>32) throw Error("MangaAll invalid cursor");
+    if(page>MAX_PAGES) throw Error("MangaAll invalid cursor");
     const result=await api("GET","/v1.0/comic/"+hid+"/chapters",
       [["lang",language],["page",page],["limit",LIMIT]]);
-    if (!Array.isArray(result?.chapters) || result.chapters.length>LIMIT ||
-        !Number.isInteger(result.total) || result.total<0 ||
-        (page-1)*LIMIT+result.chapters.length>result.total ||
-        (result.total>page*LIMIT && result.chapters.length!==LIMIT)) throw Error("MangaAll invalid API response");
+    // A short final page is valid only when it accounts for the exact declared total.
+    // Never mistake an incomplete last page or stale page number for terminal coverage.
+    const offset=(page-1)*LIMIT;
+    if (!Array.isArray(result?.chapters) ||
+        !Number.isInteger(result.total) || result.total<0 || result.total>MAX_ROWS ||
+        (page>1 && offset>=result.total) ||
+        result.chapters.length!==Math.min(LIMIT,Math.max(0,result.total-offset))) {
+      throw Error("MangaAll invalid API response");
+    }
     const seen=new Set();
     const items=result.chapters.map(row=>{
       const chapter=id(row?.hid);
@@ -74,9 +81,12 @@ export function createComickCatalogAdapter(api) {
           (row.comic_hid!=null && row.comic_hid!==hid)) throw Error("MangaAll invalid API response");
       seen.add(chapter);
       const number=chapterNumber(row.chap);
+      const rawVolume=chapterNumber(row.vol);
+      const volume=rawVolume!==null&&Number.isInteger(rawVolume)&&rawVolume>0?rawVolume:null;
+      const title=safeText(row.title,512)||null;
       return {providerChapterId:SOURCE+":"+chapter,
-        rawLabel:number===null?"Unnumbered source entry":"Ch. "+number,
-        rawNumber:number,title:safeText(row.title,3900)||null,language,
+        rawLabel:(volume===null?"":"Vol. "+volume+" ")+(number===null?"Unnumbered source entry":"Ch. "+number),
+        rawNumber:number,...(volume===null?{}:{volume}),title,language,
         scanlationGroup:Array.isArray(row.group_name)?row.group_name.map(x=>safeText(x)).filter(Boolean).join(", ").slice(0,1024)||null:null,
         releaseDateMillis:dateMillis(row.created_at)};
     });
