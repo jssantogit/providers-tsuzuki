@@ -112,14 +112,21 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
           ["VERIFIED_WITH_ALIASES","VERIFIED_NO_ALIASES"].includes(item.detailOutcome)) {
         previews++;
         try {
-          const rows=await inventory(work,facet),preview=rows.slice(0,200);
+          const {rows,more}=await inventory(work,facet,1),preview=rows.slice(0,200);
           const numbers=preview.map(row=>Math.round(row.rawNumber*1000));
-          item.coverageOutcome=preview.length?"OBSERVED":"EMPTY";
-          item.coverageObservedCount=preview.length;
-          item.coverageHasMore=rows.length>preview.length;
-          if(numbers.length) {
-            item.coverageMinMilli=Math.min(...numbers);
-            item.coverageMaxMilli=Math.max(...numbers);
+          if(preview.length) {
+            item.coverageOutcome="OBSERVED";
+            item.coverageObservedCount=preview.length;
+            item.coverageHasMore=more||rows.length>preview.length;
+            if(numbers.length) {
+              item.coverageMinMilli=Math.min(...numbers);
+              item.coverageMaxMilli=Math.max(...numbers);
+            }
+          } else if(more) item.coverageOutcome="UNKNOWN";
+          else {
+            item.coverageOutcome="EMPTY";
+            item.coverageObservedCount=0;
+            item.coverageHasMore=false;
           }
         } catch { item.coverageOutcome="FAILED"; }
       }
@@ -128,14 +135,14 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     if(data.pagination.next&&page===64)throw Error("MangaAll lookup cursor budget exhausted");
     return {items,nextCursor:data.pagination.next?String(page+1):null};
   }
-  async function inventory(work,facet) {
+  async function inventory(work,facet,pageLimit=50) {
     language(facet);
     // The Host's HTTP broker caps response bodies at 192 KiB. Request
     // bounded pages rather than a single 9999-row response.
     const seen=new Set(),rows=[];
     const size=200;
     let complete=false;
-    for(let page=1;page<=50;page++) {
+    for(let page=1;page<=pageLimit;page++) {
       const data=await api("chapter/list",facet,{book_id:work,page,size,sort:"desc"});
       if(!Array.isArray(data?.list)||data.list.length>size||
           (data.book_id!=null&&data.book_id!==work)||
@@ -151,7 +158,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
       if(seen.size>MAX_ROWS)throw Error("MangaAll inventory budget exhausted");
       if(item.is_pay)continue; // Explicitly exclude paid chapters from anonymous reading.
       const n=chapterNumber(item.index),title=safeText(item.name,512);
-      if(n===null||!title)throw Error("MangaAll invalid API response");
+      if(n===null||n>1000000||!title)throw Error("MangaAll invalid API response");
       const date=Number.isSafeInteger(item.update_time)&&item.update_time>0?
         (item.update_time<100000000000?item.update_time*1000:item.update_time):null;
       rows.push({providerChapterId:SOURCE+":"+work+":"+chapter,
@@ -162,12 +169,13 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
         complete=true;break;
       }
     }
-    if(!complete)throw Error("MangaAll inventory budget exhausted");
-    return rows.sort((a,b)=>a.rawNumber-b.rawNumber||a.providerChapterId.localeCompare(b.providerChapterId));
+    if(!complete&&pageLimit===50)throw Error("MangaAll inventory budget exhausted");
+    rows.sort((a,b)=>a.rawNumber-b.rawNumber||a.providerChapterId.localeCompare(b.providerChapterId));
+    return {rows,more:!complete};
   }
   async function chapters(input) {
     const work=id(sourceId(SOURCE,input?.binding?.externalWorkId)),facet=input.binding.facetId;
-    const rows=await inventory(work,facet),hash=fingerprint(rows),prefix="w1:"+work+":"+facet+":";
+    const {rows}=await inventory(work,facet),hash=fingerprint(rows),prefix="w1:"+work+":"+facet+":";
     let offset=0;
     if(input.cursor!=null) {
       if(typeof input.cursor!=="string"||!input.cursor.startsWith(prefix))throw Error("MangaAll invalid cursor");
@@ -191,7 +199,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     if(typeof input.providerChapterId!=="string"||!input.providerChapterId.startsWith(prefix))
       throw Error("MangaAll chapter source mismatch");
     const chapter=id(input.providerChapterId.slice(prefix.length));
-    const row=(await inventory(work,facet)).find(x=>x.providerChapterId===input.providerChapterId);
+    const row=(await inventory(work,facet)).rows.find(x=>x.providerChapterId===input.providerChapterId);
     if(!row)throw Error("Webcomics chapter not available for anonymous reading");
     const data=await api("chapter/detail",facet,{book_id:work,chapter_id:chapter,index:row.sourceIndex});
     if((data?.book_id!=null&&data.book_id!==work)||(data?.chapter_id!=null&&data.chapter_id!==chapter)||
@@ -206,7 +214,6 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     if(bytes(JSON.stringify(pages))>MAX_BYTES)throw Error("MangaAll invalid response size");
     return {type:"page_list",pages};
   }
-  // Research candidate: activate in the main registry only after Host
-  // language/origin/identity contracts and actual free-reader smoke pass.
+  // Development entrypoint only. Actual free-reader smoke and publication remain pending.
   return Object.freeze({lookup,chapters,pages,readingReady:true});
 }
