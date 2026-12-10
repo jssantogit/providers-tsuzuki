@@ -10,7 +10,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     try {await action()} catch(e){error=e}
     check(error && pattern.test(error.message),"expected rejection: "+pattern);
   }
-  let calls=[],blocked=false,badPages=false,wrongLanguage=false;
+  let calls=[],blocked=false,badPages=false,wrongLanguage=false,previewMore=false,detailFails=false;
   const scopes=["en","pt-BR","pt","es"].map(language=>({language,streamId:"stream-"+language,editionId:"ed",readableUnits:1}));
   const fields=["page_count","book_id","chapter_no","title","volume_no","sort_no","group_ix","released_at"];
   globalThis.tsuzuki={http:{async request(method,url,headers,body){
@@ -22,8 +22,9 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
       check(method==="POST" && input?.json,"OniSaga RPC envelope");
       const route=url.split("/api/rpc/")[1],q=input.json;
       if(route==="catalog/browse")value={items:[{slug:"fixture",title:"Fixture"}],nextCursor:null};
+      else if(route==="catalog/detail"&&detailFails)return JSON.stringify({statusCode:503,body:"{}"});
       else if(route==="catalog/detail")value={slug:q.slug,canonical_title:"Fixture",credits:[{role:"author",name:"Writer"}],reading:{workId:"work",languages:scopes,groups:[]}};
-      else if(route==="chapters/index")value={items:[{id:"unit",number:1,selection:{chapterId:"unit",candidates:[{id:"release",isReadable:true},{id:"locked",isReadable:false}]}}],nextCursor:null};
+      else if(route==="chapters/index")value={items:[{id:"unit",number:1,selection:{chapterId:"unit",candidates:[{id:"release",isReadable:true},{id:"locked",isReadable:false}]}}],nextCursor:previewMore?"next-page":null};
       else if(route==="chapters/select")value={items:[{chapterId:"unit",candidates:[{id:"release",isReadable:true}]}]};
       else if(route==="reader/bootstrap")value={manifest:{pages:[{ord:2,url:badPages?"https://foreign.invalid/2":"https://media.onisaga.com/2?e=9999999999"},{ord:1,url:"/1"}]}};
       else throw Error("unexpected OniSaga route");
@@ -40,7 +41,8 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     check(oni.readingReady===true,"OniSaga ready");
     for(const [facet,upstream] of [["en","en"],["pt-br","pt-BR"],["pt","pt"],["es","es"]]){
       const binding={externalWorkId:"onisaga:fixture",facetId:facet};
-      const found=await oni.lookup({titles:["Fixture"],requestedLanguage:facet});
+      const found=await oni.lookup({titles:["Fixture"],requestedLanguage:facet,coverageEvidenceVersion:1});
+      check(found.items[0].coverageOutcome==="OBSERVED"&&found.items[0].coverageObservedCount===1,"OniSaga exact facet coverage");
       check(found.items[0].authors[0]==="Writer","OniSaga authors");
       check(calls.findLast(c=>c.url.endsWith("catalog/browse")).input.json.languages[0]===upstream,"OniSaga search language");
       const chapter=(await oni.chapters({binding})).items;
@@ -50,6 +52,15 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
       check(pages.pages[0].url==="https://onisaga.com/1" && pages.pages[1].url.startsWith("https://media.onisaga.com/2"),"OniSaga ordered page URLs");
       check(calls.findLast(c=>c.url.endsWith("reader/bootstrap")).input.json.releaseId==="release","exact release");
     }
+    previewMore=true;
+    const previewBefore=calls.filter(c=>c.url.endsWith("chapters/index")).length;
+    const preview=await oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
+    check(preview.items[0].coverageHasMore===true,"partial coverage is explicit");
+    check(calls.filter(c=>c.url.endsWith("chapters/index")).length===previewBefore+1,"lookup coverage is bounded to one upstream page");
+    previewMore=false;detailFails=true;
+    const partial=await oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
+    check(partial.items[0].detailOutcome==="DETAIL_FAILED"&&partial.items[0].coverageOutcome===undefined,"detail failure retains unverified lookup row");
+    detailFails=false;
     const binding={externalWorkId:"onisaga:fixture",facetId:"pt-br"};
     const count=calls.filter(c=>c.url.endsWith("reader/bootstrap")).length;
     await rejects(()=>oni.pages({binding,providerChapterId:"onisaga:fixture:unit:locked"}),/work mismatch/);
