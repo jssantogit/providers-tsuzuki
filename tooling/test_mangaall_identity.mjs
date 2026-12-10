@@ -1,3 +1,4 @@
+import { assertUnifiedManifestContract } from "./mangaall_unified_manifest_contract.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -10,24 +11,7 @@ assert.equal(product.name, "MangaAll");
 const single = JSON.parse(fs.readFileSync(path.join(root, "providers/mangaall/manifest.json"), "utf8"));
 assert.equal(single.id, "app.tsuzuki.mangaall", "MangaAll has one installable identity");
 assert.equal(single.name, "MangaAll");
-assert.ok(
-  (single.publication === "development" && single.version.name === "0.5.5-dev") ||
-  (single.publication === "release" && single.version.name === "0.5.5"),
-  "only a development candidate or an unmerged promotion branch may carry code10",
-);
-assert.equal(single.version.code, 10);
-const code10LockPath = "review/mangaall-code10/approved-artifact.json";
-assert.equal(fs.existsSync(code10LockPath), single.publication === "release",
-  "signed-release PR must carry an explicit SHA-pinned operator approval lock");
-if (fs.existsSync(code10LockPath)) {
-  const approval = JSON.parse(fs.readFileSync(code10LockPath, "utf8"));
-  assert.equal(approval.reviewStatus, "approved");
-  assert.equal(approval.artifactSha256,
-    "bcdfd03ac18c3cfdd0517e08b58dde7efa1f5baa874e93002af28e518860f95f");
-}
-assert.deepEqual(single.capabilities.map(({ id }) => id), [
-  "reading.lookup", "reading.chapters", "reading.pages",
-]);
+assertUnifiedManifestContract(single);
 assert.deepEqual(product.sources.map(({ id }) => id), [
   "mangalivre", "mangadex", "mangafire", "mangaball", "mangadot", "animexnovel", "mangaflix",
 ]);
