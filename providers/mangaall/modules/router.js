@@ -238,6 +238,19 @@ function sourceAdapter(adapters, source) {
   return adapter;
 }
 
+// Production entrypoints must reject explicitly catalog-only adapters. Research
+// callers retain their inventory-only diagnostic behavior by default.
+export function assertReadingReadyAdapters(adapters, enabledSources) {
+  for (const source of validateSourceOrder(enabledSources)) {
+    const adapter = sourceAdapter(adapters, source);
+    if (adapter.readingReady === false ||
+        ["lookup", "chapters", "pages"].some(method => typeof adapter[method] !== "function")) {
+      throw new Error("MangaAll incomplete reading source: " + source);
+    }
+  }
+  return adapters;
+}
+
 export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, observe = () => {}) {
   if (!adapters || typeof adapters !== "object") throw new Error("MangaAll adapters required");
   const sourceIds = validateSourceOrder(enabledSources);
