@@ -4,7 +4,7 @@ import {pathToFileURL} from "node:url";
 const root=process.argv[2]??"providers/mangaall";
 const load=p=>import(pathToFileURL(path.join(root,p)).href);
 
-export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAdapter}) {
+export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAdapter,parseComikeySearchHtml,parseComikeyDetailHtml}) {
   let count=0;
   const check=(v,msg)=>{assert.ok(v,msg);count++};
   const rejects=async(fn,pattern)=>{await assert.rejects(fn,pattern);count++};
@@ -29,8 +29,9 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   };
   const web=createWebcomicsAdapter(api);
   for(const lang of ["en","pt-br","es"]) {
-    const result=await web.lookup({titles:["Fixture"],requestedLanguage:lang});
+    const result=await web.lookup({titles:["Fixture"],requestedLanguage:lang,coverageEvidenceVersion:1});
     check(result.items[0].externalWorkId==="webcomics:"+work,"lookup");
+    check(result.items[0].coverageOutcome==="OBSERVED"&&result.items[0].coverageObservedCount===1,"free-only coverage");
     const binding={externalWorkId:"webcomics:"+work,facetId:lang};
     const list=await web.chapters({binding});
     check(list.items.length===1&&list.items[0].language===lang,"free only, exact facet");
@@ -55,17 +56,49 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     ]}),now:()=>Date.parse("2026-12-10T00:00:00Z"),
   });
   const hits=await ck.lookup({titles:["Fixture"],requestedLanguage:"pt-br"});
-  check(hits.items[0].externalWorkId==="comikey:br:430","site scoped identity");
-  const cb={externalWorkId:"comikey:br:430",facetId:"pt-br"};
+  check(hits.items[0].externalWorkId==="comikey:br:430:fixture","site scoped identity");
+  const cb={externalWorkId:"comikey:br:430:fixture",facetId:"pt-br"};
   const list=await ck.chapters({binding:cb});
   check(list.items.length===1&&list.items[0].providerChapterId==="comikey:br:430:e1","only explicit free released episode");
   await rejects(()=>ck.chapters({binding:{...cb,facetId:"en"}}),/invalid work ID/);
   check(ck.readingReady===false,"catalog not Reader");
   await rejects(()=>ck.pages({binding:cb,providerChapterId:"comikey:br:430:e1"}),/transport unavailable/);
+  const html='<div class="series-listing" data-view="list"><ul><li><div class="series-data"><span class="title"><a href="/comics/fixture/430/">The <b>Broken</b> Ring &amp; Co</a></span></div></li></ul></div><ul class="pagination"><li class="next-page"></li></ul>';
+  const detail='<html><script>const unrelated=1;</script><script id="comic" type="application/json">{"name":"The Broken Ring & Co","link":"/comics/fixture/430/","format":2,"author":[{"name":"Author"}]}</script></html>';
+  const parsed=parseComikeySearchHtml(html);
+  check(parsed.items[0].title==="The Broken Ring & Co"&&parsed.hasNext,"nested title and next page");
+  check(parseComikeyDetailHtml(detail).author[0].name==="Author","detail JSON author");
+  await rejects(async()=>parseComikeySearchHtml("<html>Unavailable</html>"),/invalid API response/);
+  const httpCalls=[];
+  globalThis.tsuzuki={http:{request:async(method,url,headers,body)=>{
+    httpCalls.push({method,url,headers:JSON.parse(headers),body:body?JSON.parse(body):null});
+    const data=url.includes("gundam.comikey.net")?JSON.stringify({episodes:[{id:"e1",number:1,title:"Episode 1",finalPrice:0,releasedAt:"2025-01-01T00:00:00Z"}]}):
+      url.includes("/comics/?")?html:detail;
+    return JSON.stringify({statusCode:200,body:data});
+  }}};
+  const first=await createComikeyCatalogAdapter().lookup({titles:["The Broken Ring & Co"],requestedLanguage:"pt-br"});
+  check(first.items[0].authors[0]==="Author","real public parser transport detail enrichment");
+  // Fresh instance: the work locator must survive the lookup/chapters runtime boundary.
+  const persisted={externalWorkId:first.items[0].externalWorkId,facetId:"pt-br"};
+  const restarted=await createComikeyCatalogAdapter().chapters({binding:persisted});
+  check(restarted.items[0].rawNumber===1,"restart-safe detail locator");
+  check(httpCalls.some(c=>c.url==="https://br.comikey.com/comics/fixture/430/"),"original detail route");
+  check(httpCalls.some(c=>c.url.includes("gundam.comikey.net")&&c.headers.Origin==="https://br.comikey.com"),"regional inventory transport");
+  globalThis.tsuzuki={http:{request:async(method,url,headers,body)=>{
+    const h=JSON.parse(headers),b=JSON.parse(body);
+    check(method==="POST"&&h.lang==="6"&&!h.Token,"public Webcomics PT-BR request");
+    const data=url.endsWith("/chapter/list")?{list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false,update_time:1700000000000}]}:
+      {base_url:"https://img.mangaina.com/",images:[{url:"a.webp"}]};
+    return JSON.stringify({statusCode:200,body:JSON.stringify({code:1000,data})});
+  }}};
+  const delivered=await createWebcomicsAdapter().pages({binding,providerChapterId});
+  check(delivered.pages[0].url==="https://img.mangaina.com/a.webp","real Webcomics transport");
+  delete globalThis.tsuzuki;
   return count;
 }
 const result=await runFixtures({
   ...(await load("modules/sources/webcomics/reading.js")),
   ...(await load("modules/sources/comikey/catalog.js")),
+  ...(await load("modules/sources/comikey/public-html.js")),
 });
 console.log("COMIKEY_WEBCOMICS_FIXTURES="+result);
