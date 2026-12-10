@@ -130,17 +130,25 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
   }
   async function inventory(work,facet) {
     language(facet);
-    const data=await api("chapter/list",facet,{book_id:work,page:1,size:MAX_ROWS,sort:"desc"});
-    if(!Array.isArray(data?.list)||data.list.length>=MAX_ROWS||
-        data.pagination?.next===true||(data.book_id!=null&&data.book_id!==work))
-      throw Error("MangaAll invalid API response");
+    // The Host's HTTP broker caps response bodies at 192 KiB. Request
+    // bounded pages rather than a single 9999-row response.
     const seen=new Set(),rows=[];
-    for(const item of data.list) {
+    const size=200;
+    let complete=false;
+    for(let page=1;page<=50;page++) {
+      const data=await api("chapter/list",facet,{book_id:work,page,size,sort:"desc"});
+      if(!Array.isArray(data?.list)||data.list.length>size||
+          (data.book_id!=null&&data.book_id!==work)||
+          (data.pagination?.next!=null&&typeof data.pagination.next!=="boolean")||
+          (data.pagination?.next===true&&!data.list.length))
+        throw Error("MangaAll invalid API response");
+      for(const item of data.list) {
       const chapter=id(item?.chapter_id);
       if(seen.has(chapter)||typeof item.is_pay!=="boolean"||
         !Number.isSafeInteger(item.index)||item.index<0||
         (item.book_id!=null&&item.book_id!==work)) throw Error("MangaAll invalid API response");
       seen.add(chapter);
+      if(seen.size>MAX_ROWS)throw Error("MangaAll inventory budget exhausted");
       if(item.is_pay)continue; // Explicitly exclude paid chapters from anonymous reading.
       const n=chapterNumber(item.index),title=safeText(item.name,512);
       if(n===null||!title)throw Error("MangaAll invalid API response");
@@ -149,8 +157,13 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
       rows.push({providerChapterId:SOURCE+":"+work+":"+chapter,
         rawLabel:title,rawNumber:n,title,language:facet,scanlationGroup:null,
         releaseDateMillis:date,sourceIndex:item.index});
+      }
+      if(data.pagination?.next===false||(data.pagination?.next==null&&data.list.length<size)){
+        complete=true;break;
+      }
     }
-    return rows;
+    if(!complete)throw Error("MangaAll inventory budget exhausted");
+    return rows.sort((a,b)=>a.rawNumber-b.rawNumber||a.providerChapterId.localeCompare(b.providerChapterId));
   }
   async function chapters(input) {
     const work=id(sourceId(SOURCE,input?.binding?.externalWorkId)),facet=input.binding.facetId;
