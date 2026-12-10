@@ -80,4 +80,42 @@ assert.equal(deliveryEvents.at(-1).stage,"chapters");
 assert.equal(deliveryEvents.at(-1).code,"INVALID_RESPONSE");
 assert.equal(deliveryEvents.at(-1).outcome,"failed");
 
+
+const {assertReadingReadyAdapters}=await load("modules/router.js");
+const {createComickCatalogAdapter}=await load("modules/sources/comick/catalog.js");
+const origin="https://images.example.invalid";
+for(const source of ["kagane","onisaga","comick"]) {
+  const binding={externalWorkId:source+":work",facetId:"pt-br"};
+  let mode="ok";
+  const read=async({workId,chapterId,language})=>({
+    workId,chapterId,language:mode==="language"?"en":language,available:true,
+    pages:mode==="empty"?[]:[
+      {index:0,url:mode==="origin"?"https://other.invalid/a":origin+"/a?sig=fixture"},
+      {index:mode==="order"?0:1,url:origin+"/b"},
+    ],
+  });
+  const transport={
+    async lookup(){return {items:[{id:"work",title:"Fixture"}],nextCursor:null}},
+    async chapters({workId,language}){return {items:[{id:"one",workId,language,number:1,available:true}],nextCursor:null}},
+    pages:read,
+  };
+  const api=async()=>({total:1,chapters:[{hid:"one",lang:"pt-br",comic_hid:"work",chap:"1"}]});
+  const ready=source==="comick"?createComickCatalogAdapter(api,{readChapter:read,imageOrigins:[origin]}):
+    createExperimentalCatalogAdapter(source,transport,{imageOrigins:[origin]});
+  const partial=source==="comick"?createComickCatalogAdapter(api):
+    createExperimentalCatalogAdapter(source,transport);
+  assert.throws(()=>assertReadingReadyAdapters({[source]:partial},[source]),/incomplete reading source/);
+  assertReadingReadyAdapters({[source]:ready},[source]);
+  const routed=createMangaAllReading({[source]:ready},[source]);
+  const chapters=await routed.chapters({binding});
+  assert.equal(chapters.items[0].providerChapterId,source+":work:one");
+  const input={binding,providerChapterId:chapters.items[0].providerChapterId};
+  assert.deepEqual((await routed.pages(input)).pages,[{url:origin+"/a?sig=fixture"},{url:origin+"/b"}]);
+  for(const invalid of ["language","empty","origin","order"]) {
+    mode=invalid;
+    await assert.rejects(routed.pages(input));
+  }
+  await assert.rejects(routed.pages({...input,providerChapterId:source+":wrong:one"}),/chapter source mismatch/);
+}
+
 console.log("EIGHT_SOURCE_CONTRACT fixture assertions passed; no live authorization or page delivery");
