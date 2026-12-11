@@ -371,6 +371,34 @@ jobs:
         run: python3 -m unittest discover -s tooling -p 'test_mangaall_code13_publication_gate.py' -v
       - name: Record exact unsigned candidate digest
         run: sha256sum "$RUNNER_TEMP/code13.tsz"
+      - name: Rehearse exact approved normal-release gate without signing or publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f review/mangaall-code13/approved-artifact.json ]]; then
+            echo "No review lock yet; publication remains denied"
+            exit 0
+          fi
+          test "$(sha256sum "$RUNNER_TEMP/code13.tsz" | cut -d' ' -f1)" = "66836fb92976b1a07c1565a9d4f0ce7473c497928463e074773a49b71f018273"
+          cp "$RUNNER_TEMP/code13.tsz" dist/providers/app.tsuzuki.mangaall-13.tsz
+          MANGAALL_RELEASE_EVENT=workflow_dispatch \
+            MANGAALL_CODE13_AUTHORIZATION=PUBLISH_MANGAALL_CODE13 \
+            MANGAALL_CODE13_APPROVED_SHA256=66836fb92976b1a07c1565a9d4f0ce7473c497928463e074773a49b71f018273 \
+            python3 tooling/mangaall_publication_gate.py
+          python3 tooling/prepare_publication.py
+          node tooling/build_index.mjs
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = json.loads(Path("dist/index.payload.json").read_text())
+          assert p["sequence"] == 38
+          row = next(r for r in p["providers"] if r["providerId"] == "app.tsuzuki.mangaall")
+          assert row["versionCode"] == 13 and row["versionName"] == "0.7.0"
+          assert row["sha256"] == "66836fb92976b1a07c1565a9d4f0ce7473c497928463e074773a49b71f018273"
+          print("MANGAALL_CODE13_UNSIGNED_REHEARSAL|sequence=38|code=13|outcome=PASS")
+          PY
+          git restore repository/config.json dist/index.payload.json
+          rm -f dist/providers/app.tsuzuki.mangaall-13.tsz
       - name: Upload unsigned candidate for independent review only
         uses: actions/upload-artifact@v4
         with:
