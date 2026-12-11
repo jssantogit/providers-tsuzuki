@@ -16,12 +16,12 @@ function text(value, limit = 1024) {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
 
-function isNewFacet(language) { return language === "pt" || language === "es"; }
+function isScopedFacet(language) { return LANGUAGES.has(language); }
 
 function offsetFromCursor(cursor, language, lane, scope = "") {
   if (cursor === undefined || cursor === null) return 0;
   let value = String(cursor);
-  if (isNewFacet(language)) {
+  if (isScopedFacet(language)) {
     const prefix = lane + ":" + language + ":" + (scope ? scope + ":" : "");
     if (!value.startsWith(prefix)) throw new Error("MangaAll invalid cursor");
     value = value.slice(prefix.length);
@@ -33,7 +33,7 @@ function offsetFromCursor(cursor, language, lane, scope = "") {
 }
 
 function scopedCursor(cursor, language, lane, scope = "") {
-  return cursor != null && isNewFacet(language)
+  return cursor != null && isScopedFacet(language)
     ? lane + ":" + language + ":" + (scope ? scope + ":" : "") + cursor : cursor;
 }
 

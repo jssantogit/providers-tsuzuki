@@ -7,7 +7,12 @@
 import { BASE_URL, chaptersForTitle, pagesForChapter, searchTitles, titleDetails, isTerminalMangaFireFailure } from "./modules/api.js";
 import { lookupTitleMatches } from "../../router.js";
 
-const LANGUAGE = "en";
+const LANGUAGES = new Set(["en", "pt-br", "pt", "es"]);
+function languageFacet(value) {
+  const language = value == null ? "en" : cleanText(value).toLowerCase();
+  if (!LANGUAGES.has(language)) throw new Error("MangaFire unsupported language");
+  return language;
+}
 const MAX_LOOKUP_TITLES = 3;
 const MAX_LOOKUP_RESULTS = 20;
 const MAX_ALIAS_DETAIL_LOOKUPS = 5;
@@ -218,13 +223,13 @@ function mergeChapterVariants(items) {
   return Array.from(selected.values());
 }
 
-// An opt-in, read-only preview of the first English chapter page for one
+// An opt-in, read-only preview of the first requested-language chapter page for one
 // source HID. The count and number range describe ONLY observed items on that
 // page. They are not the canonical chapter total or proof of an edition.
 // No Provider binding, Reader page, or chapter evidence is ever persisted here.
-async function sourceCoveragePreview(externalWorkId) {
+async function sourceCoveragePreview(externalWorkId, language) {
   try {
-    const page = await chaptersForTitle(externalWorkId, LANGUAGE, 1);
+    const page = await chaptersForTitle(externalWorkId, language, 1);
     // A read-only profile can influence automatic source selection. Require the
     // same minimum chapter identity contract as a real chapter inventory:
     // malformed pages or missing chapter IDs are not observable coverage.
@@ -233,10 +238,10 @@ async function sourceCoveragePreview(externalWorkId) {
     }
     const rows = page.items.filter((entry) => {
       const facet = cleanText(entry?.language).toLowerCase();
-      return !facet || facet === LANGUAGE;
+      return !facet || facet === language;
     });
-    // A foreign-language-only response to an English request cannot
-    // certify that the English source inventory is empty. The API may
+    // A foreign-language-only response to a scoped request cannot
+    // certify that the requested source inventory is empty. The API may
     // have ignored the facet; preserve INCONCLUSIVE source evidence.
     if (page.items.length > 0 && rows.length === 0) {
       return { coverageOutcome: "INVALID_RESPONSE" };
@@ -280,6 +285,7 @@ async function sourceCoveragePreview(externalWorkId) {
 }
 
 async function lookupUnchecked(input) {
+  const language = languageFacet(input?.requestedLanguage);
   // Compatibility with strict older Host decoders: edition enrichment is
   // always active, but new response keys require an explicit capability opt-in.
   const includeDetailDiagnostics = input?.diagnosticsVersion === 1 || input?.diagnosticsVersion === 2;
@@ -308,7 +314,7 @@ async function lookupUnchecked(input) {
           title: cleanText(record.title),
           aliases: explicitAliases(record),
           url: titleUrl(record),
-          language: LANGUAGE,
+          language,
           ...(includeDetailDiagnostics
             ? { detailOutcome: explicitAliases(record).length > 0
               ? "VERIFIED_WITH_ALIASES" : "VERIFIED_NO_ALIASES" }
@@ -322,7 +328,7 @@ async function lookupUnchecked(input) {
       };
     }
 
-    const response = await searchTitles(title);
+    const response = await searchTitles(title, language);
     const sourceHits = verifiedItems(response, "lookup");
     const query = normalizedTitle(title);
     const attestedMatches = new Set(
@@ -385,7 +391,7 @@ async function lookupUnchecked(input) {
           }
           : {}),
         url: titleUrl(item),
-        language: LANGUAGE,
+        language,
         ...(includeEditorialDiagnostics && detail.authors?.length > 0
           ? { authors: detail.authors }
           : {}),
@@ -399,21 +405,21 @@ async function lookupUnchecked(input) {
 
     // Even one source-attested MangaFire HID can be insufficient for a
     // *unified* MangaAll lookup: other internal sources may keep the Host's
-    // search PARTIAL. A verified, authored English HID may expose first-page
+    // search PARTIAL. A verified, authored HID may expose first-page
     // coverage for provisional evidence, not an edition binding or Reader grant.
     // Preserve the old multi-contender probe and the explicit opt-in budget.
     if (includeCoveragePreview) {
       const contenders = items.filter((item) =>
         normalizedTitle(item.title) === query ||
         item.aliases.some((alias) => normalizedTitle(alias) === query));
-      const singleTrustedEnglish = contenders.length === 1 &&
-        input?.requestedLanguage === LANGUAGE &&
+      const singleTrustedFacet = contenders.length === 1 &&
+        input?.requestedLanguage === language &&
         includeEditorialDiagnostics &&
         ["VERIFIED_WITH_ALIASES", "VERIFIED_NO_ALIASES"].includes(contenders[0].detailOutcome) &&
         Array.isArray(contenders[0].authors) && contenders[0].authors.length > 0;
-      if (contenders.length > 1 || singleTrustedEnglish) {
+      if (contenders.length > 1 || singleTrustedFacet) {
         for (const item of contenders.slice(0, MAX_COVERAGE_PROBES)) {
-          Object.assign(item, await sourceCoveragePreview(item.externalWorkId));
+          Object.assign(item, await sourceCoveragePreview(item.externalWorkId, language));
         }
       }
     }
@@ -476,10 +482,16 @@ async function chapters(input) {
   const externalWorkId = cleanText(binding.externalWorkId);
   if (!externalWorkId) throw new Error("MangaFire binding is missing externalWorkId");
 
-  const language = cleanText(binding.facetId) || LANGUAGE;
-  if (language !== LANGUAGE) throw new Error("MangaFire V1 supports only the English facet");
+  const language = languageFacet(binding.facetId);
 
-  const page = input?.cursor == null ? 1 : Number.parseInt(String(input.cursor), 10);
+  // The Host bounds opaque cursors; use the exact HID and language rather than a page-only token.
+  const cursorPrefix = `chapters:${language}:${externalWorkId}:`;
+  const rawCursor = input?.cursor;
+  if (rawCursor != null && (typeof rawCursor !== "string" || !rawCursor.startsWith(cursorPrefix) ||
+      !/^[1-9][0-9]{0,4}$/.test(rawCursor.slice(cursorPrefix.length)))) {
+    throw new Error("MangaFire chapter cursor is invalid");
+  }
+  const page = rawCursor == null ? 1 : Number(rawCursor.slice(cursorPrefix.length));
   if (!Number.isInteger(page) || page <= 0 || page > 10000) {
     throw new Error("MangaFire chapter cursor is invalid");
   }
@@ -488,7 +500,7 @@ async function chapters(input) {
   const rawItems = verifiedItems(response, "chapters");
   const result = [];
   // Some MangaFire responses include multiple chapter languages even when the
-  // request asks for one facet. Never relabel a foreign chapter as English or
+  // request asks for one facet. Never relabel a foreign chapter or
   // prefer it while deduplicating official/fan versions of the same number.
   const facetItems = rawItems.filter((item) => {
     const sourceLanguage = cleanText(item?.language).toLowerCase();
@@ -544,7 +556,7 @@ async function chapters(input) {
       : rawItems.length > 0;
   return {
     items: result,
-    nextCursor: hasNext ? String(page + 1) : null,
+    nextCursor: hasNext ? cursorPrefix + String(page + 1) : null,
   };
 }
 
@@ -554,9 +566,9 @@ async function pages(input) {
 
   const binding = input?.binding ?? {};
   const externalWorkId = cleanText(binding.externalWorkId);
-  const language = cleanText(binding.facetId) || LANGUAGE;
-  if (!externalWorkId || language !== LANGUAGE) {
-    throw new Error("MangaFire chapter page request has no valid English work binding");
+  const language = languageFacet(binding.facetId);
+  if (!externalWorkId) {
+    throw new Error("MangaFire chapter page request has no valid work binding");
   }
 
   const response = await pagesForChapter(providerChapterId);
@@ -583,21 +595,25 @@ async function pages(input) {
   if (reportedWorkIds.some((id) => String(id) !== externalWorkId)) {
     throw new Error("MangaFire pages work identity mismatch");
   }
-  const pageItems = data.pages ?? [];
-  const result = pageItems
-    .map((item) => cleanText(item?.url))
-    .filter(Boolean)
-    .map((url) => ({
-      url,
-      headers: { Referer: BASE_URL },
-    }));
-
-  if (result.length === 0) throw new Error("MangaFire returned no readable pages");
+  const pageItems = data.pages;
+  if (!Array.isArray(pageItems) || pageItems.length === 0 || pageItems.length > 5000) {
+    throw new Error("MangaFire returned no readable pages");
+  }
+  const seen = new Set();
+  const result = pageItems.map((item) => {
+    const url = cleanText(item?.url);
+    // Reject the whole malformed manifest rather than silently dropping a
+    // missing page and shifting the Reader's page indices.
+    if (!url || seen.has(url)) throw new Error("MangaAll invalid page metadata");
+    seen.add(url);
+    return { url, headers: { Referer: BASE_URL } };
+  });
   return { type: "page_list", pages: result };
 }
 
 export default {
   reading: {
+    readingReady: true,
     lookup,
     chapters,
     pages,

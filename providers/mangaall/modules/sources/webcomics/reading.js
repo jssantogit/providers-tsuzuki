@@ -1,0 +1,238 @@
+// Independent public/free-chapter adapter based on the documented DTOs in
+// keiyoushi/extensions-source, src/all/webcomics (Apache-2.0).
+// No copied credentials, local-storage extraction or paid chapter unlocking.
+import { safeText, sourceId, chapterNumber } from "../mangadot/modules/http.js";
+
+const SOURCE = "webcomics";
+const ORIGIN = "https://official-website-api.webcomicsapp.com";
+const SITE = "https://webcomicsapp.com";
+const LANG = Object.freeze({ en: "0", "pt-br": "6", es: "7" });
+const ID = /^[0-9a-f]{24}$/;
+const ROUTES = new Set(["search", "info", "chapter/list", "chapter/detail"]);
+const MAX_ROWS = 9999;
+const MAX_BYTES = 40 * 1024;
+
+function id(value) {
+  if (typeof value !== "string" || !ID.test(value)) throw Error("MangaAll invalid API response");
+  return value;
+}
+function language(facet) {
+  if (!Object.hasOwn(LANG, facet)) throw Error("MangaAll unsupported language");
+  return LANG[facet];
+}
+function bytes(value) {
+  let size = 0;
+  for (const c of value) {
+    const n = c.codePointAt(0);
+    size += n <= 127 ? 1 : n <= 2047 ? 2 : n <= 65535 ? 3 : 4;
+  }
+  return size;
+}
+function fingerprint(rows) {
+  let h = 2166136261;
+  const s = JSON.stringify(rows);
+  for (let i=0;i<s.length;i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(16).padStart(8,"0");
+}
+function imageUrl(base, raw) {
+  if (typeof base !== "string" || typeof raw !== "string" || !raw ||
+      base.length + raw.length > 2048 || /[\\\x00-\x20\x7f#]/u.test(base + raw)) {
+    throw Error("MangaAll untrusted image origin");
+  }
+  if (!/^https:\/\/(?:[a-z0-9-]+\.)+mangaina\.com(?:\/[^?#]*)?$/u.test(base) ||
+      /^[a-z][a-z0-9+.-]*:|^\/\//i.test(raw)) throw Error("MangaAll untrusted image origin");
+  const url = base + raw;
+  const match = /^https:\/\/(?:[a-z0-9-]+\.)+mangaina\.com(\/[^?#]+)(?:\?[^#]*)?$/u.exec(url);
+  if (!match || /%(?:2e|2f|5c)/i.test(match[1]) ||
+      match[1].split("/").some(x=>x==="."||x==="..")) throw Error("MangaAll untrusted image origin");
+  return url;
+}
+export function createWebcomicsPublicTransport() {
+  return async (route, facet, body) => {
+    if (!ROUTES.has(route) || !body || typeof body !== "object") throw Error("MangaAll unsupported endpoint");
+    const headers = {
+      Accept: "application/json", "Content-Type": "application/json",
+      Origin: SITE, Referer: SITE + "/", lang: language(facet),
+      "User-Agent": "Tsuzuki-MangaAll/0.1 (+https://github.com/jssantogit/providers-tsuzuki)",
+    };
+    const response = await globalThis.tsuzuki.http.request("POST", ORIGIN + "/api/web/v4/book/" + route,
+      JSON.stringify(headers), JSON.stringify(body));
+    let envelope;
+    try { envelope = JSON.parse(response); } catch { throw Error("MangaAll invalid HTTP response"); }
+    if (!Number.isInteger(envelope?.statusCode)) throw Error("MangaAll invalid HTTP response");
+    if (envelope.statusCode < 200 || envelope.statusCode >= 300) {
+      const error = Error("MangaAll HTTP " + envelope.statusCode);
+      error.httpStatus = envelope.statusCode; throw error;
+    }
+    if (typeof envelope.body !== "string" || bytes(envelope.body)>2*1024*1024) throw Error("MangaAll invalid response size");
+    let result;
+    try { result=JSON.parse(envelope.body); } catch { throw Error("MangaAll invalid JSON"); }
+    if (!Number.isInteger(result?.code)) throw Error("MangaAll invalid API response");
+    if (result.code === 1208) throw Error("Webcomics chapter locked");
+    if (result.code !== 1000 || !result.data || typeof result.data!=="object") throw Error("MangaAll invalid API response");
+    return result.data;
+  };
+}
+export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
+  async function lookup(input) {
+    const facet=input?.requestedLanguage; language(facet);
+    const word=safeText(input?.titles?.[0],160);
+    if (!word) throw Error("MangaAll missing lookup title");
+    const page=input.cursor==null?1:Number(input.cursor);
+    if (!Number.isInteger(page)||page<1||page>64||(input.cursor!=null&&String(page)!==input.cursor))
+      throw Error("MangaAll invalid cursor");
+    const data=await api("search",facet,{word,page,size:20});
+    if (!Array.isArray(data?.list)||data.list.length>20||typeof data.pagination?.next!=="boolean"||
+        (data.pagination.next&&!data.list.length)) throw Error("MangaAll invalid API response");
+    const seen=new Set(),items=[];
+    let details=0,previews=0;
+    for(const row of data.list) {
+      const work=id(row?.book_id),title=safeText(row?.name,160);
+      if (!title||seen.has(work)) throw Error("MangaAll invalid API response");
+      seen.add(work);
+      const item={externalWorkId:SOURCE+":"+work,title,language:null};
+      if(details<3&&title.normalize("NFKC").toLowerCase()===word.normalize("NFKC").toLowerCase()) {
+        details++;
+        try {
+          const info=await api("info",facet,{book_id:work});
+          if(!safeText(info?.name,160)||(info.book_id!=null&&info.book_id!==work))
+            throw Error("MangaAll invalid API response");
+          item.title=safeText(info.name,160);
+          item.aliases=title===item.title?[]:[title];
+          const author=safeText(info.author,128);
+          // One unsplit author string is an observational hint, not a
+          // fabricated list of independent author identities.
+          item.authors=author?[author]:[];
+          item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
+        } catch {
+          item.detailOutcome="DETAIL_FAILED";
+        }
+      }
+      if(input.coverageEvidenceVersion===1&&item.authors?.length&&previews<1&&
+          ["VERIFIED_WITH_ALIASES","VERIFIED_NO_ALIASES"].includes(item.detailOutcome)) {
+        previews++;
+        try {
+          // Ask for earliest releases first: a long title can have every recent
+          // chapter locked while chapter 1 is free. Upstream sort support must
+          // be confirmed in the physical smoke; evidence still comes only from rows.
+          const {rows,more}=await earlyInventory(work,facet,1),preview=rows.slice(0,200);
+          const numbers=preview.map(row=>Math.round(row.rawNumber*1000));
+          if(preview.length) {
+            item.coverageOutcome="OBSERVED";
+            item.coverageObservedCount=preview.length;
+            item.coverageHasMore=more||rows.length>preview.length;
+            if(numbers.length) {
+              item.coverageMinMilli=Math.min(...numbers);
+              item.coverageMaxMilli=Math.max(...numbers);
+            }
+          } else if(more) item.coverageOutcome="UNKNOWN";
+          else {
+            item.coverageOutcome="EMPTY";
+            item.coverageObservedCount=0;
+            item.coverageHasMore=false;
+          }
+        } catch { item.coverageOutcome="FAILED"; }
+      }
+      items.push(item);
+    }
+    if(data.pagination.next&&page===64)throw Error("MangaAll lookup cursor budget exhausted");
+    return {items,nextCursor:data.pagination.next?String(page+1):null};
+  }
+  async function inventory(work,facet,pageLimit=50,sort="desc",selectedId=null) {
+    language(facet);
+    // The Host's HTTP broker caps response bodies at 192 KiB. Request
+    // bounded pages rather than a single 9999-row response.
+    const seen=new Set(),rows=[];
+    const size=200;
+    let complete=false,selectedFound=false;
+    for(let page=1;page<=pageLimit;page++) {
+      const data=await api("chapter/list",facet,{book_id:work,page,size,sort});
+      if(!Array.isArray(data?.list)||data.list.length>size||
+          (data.book_id!=null&&data.book_id!==work)||
+          (data.pagination?.next!=null&&typeof data.pagination.next!=="boolean")||
+          (data.pagination?.next===true&&!data.list.length))
+        throw Error("MangaAll invalid API response");
+      for(const item of data.list) {
+      const chapter=id(item?.chapter_id);
+      if(seen.has(chapter)||typeof item.is_pay!=="boolean"||
+        !Number.isSafeInteger(item.index)||item.index<0||
+        (item.book_id!=null&&item.book_id!==work)) throw Error("MangaAll invalid API response");
+      seen.add(chapter);
+      if(seen.size>MAX_ROWS)throw Error("MangaAll inventory budget exhausted");
+      if(item.is_pay)continue; // Explicitly exclude paid chapters from anonymous reading.
+      const n=chapterNumber(item.index),title=safeText(item.name,512);
+      if(n===null||n>1000000||!title)throw Error("MangaAll invalid API response");
+      const date=Number.isSafeInteger(item.update_time)&&item.update_time>0?
+        (item.update_time<100000000000?item.update_time*1000:item.update_time):null;
+      rows.push({providerChapterId:SOURCE+":"+work+":"+chapter,
+        rawLabel:title,rawNumber:n,title,language:facet,scanlationGroup:null,
+        releaseDateMillis:date,sourceIndex:item.index});
+      }
+      if(data.pagination?.next===false||(data.pagination?.next==null&&data.list.length<size)){
+        complete=true;break;
+      }
+      // Reader resolution needs exact membership, not a fresh complete
+      // snapshot of every chapter. Validate every row on the matching page.
+      if(selectedId!==null&&rows.some(row=>row.providerChapterId===selectedId)) {
+        selectedFound=true;break;
+      }
+    }
+    if(!complete&&!selectedFound&&pageLimit===50)throw Error("MangaAll inventory budget exhausted");
+    rows.sort((a,b)=>a.rawNumber-b.rawNumber||a.providerChapterId.localeCompare(b.providerChapterId));
+    return {rows,more:!complete};
+  }
+  async function earlyInventory(work,facet,pageLimit,selectedId=null) {
+    try {
+      return await inventory(work,facet,pageLimit,"asc",selectedId);
+    } catch(error) {
+      // Some upstream versions may reject ascending sort. Retry only an
+      // explicit invalid-parameter HTTP status using the known descending
+      // request. Access denials, throttling and malformed data stay failures.
+      if(![400,422].includes(error?.httpStatus))throw error;
+      return inventory(work,facet,pageLimit,"desc",selectedId);
+    }
+  }
+  async function chapters(input) {
+    const work=id(sourceId(SOURCE,input?.binding?.externalWorkId)),facet=input.binding.facetId;
+    const {rows}=await inventory(work,facet),hash=fingerprint(rows),prefix="w1:"+work+":"+facet+":";
+    let offset=0;
+    if(input.cursor!=null) {
+      if(typeof input.cursor!=="string"||!input.cursor.startsWith(prefix))throw Error("MangaAll invalid cursor");
+      const match=/^([a-f0-9]{8}):([1-9][0-9]{0,4})$/.exec(input.cursor.slice(prefix.length));
+      if(!match||match[1]!==hash||Number(match[2])>=rows.length)throw Error("MangaAll inventory changed");
+      offset=Number(match[2]);
+    }
+    const items=[];let used=0;
+    while(offset+items.length<rows.length&&items.length<100) {
+      const {sourceIndex,...row}=rows[offset+items.length],size=bytes(JSON.stringify(row))+1;
+      if(size>MAX_BYTES)throw Error("MangaAll invalid response size");
+      if(used+size>MAX_BYTES)break;
+      items.push(row);used+=size;
+    }
+    const next=offset+items.length;
+    return {items,nextCursor:next<rows.length?prefix+hash+":"+next:null};
+  }
+  async function pages(input) {
+    const work=id(sourceId(SOURCE,input?.binding?.externalWorkId)),facet=input.binding.facetId;
+    const prefix=SOURCE+":"+work+":";
+    if(typeof input.providerChapterId!=="string"||!input.providerChapterId.startsWith(prefix))
+      throw Error("MangaAll chapter source mismatch");
+    const chapter=id(input.providerChapterId.slice(prefix.length));
+    const row=(await earlyInventory(work,facet,50,input.providerChapterId)).rows.find(x=>x.providerChapterId===input.providerChapterId);
+    if(!row)throw Error("Webcomics chapter not available for anonymous reading");
+    const data=await api("chapter/detail",facet,{book_id:work,chapter_id:chapter,index:row.sourceIndex});
+    if((data?.book_id!=null&&data.book_id!==work)||(data?.chapter_id!=null&&data.chapter_id!==chapter)||
+        !Array.isArray(data?.images)||data.images.length===0||data.images.length>5000)
+      throw Error("MangaAll invalid page metadata");
+    const seen=new Set();
+    const pages=data.images.map(image=>{
+      const url=imageUrl(data.base_url,image?.url);
+      if(seen.has(url))throw Error("MangaAll invalid page metadata");
+      seen.add(url);return {url,headers:{Referer:SITE+"/"}};
+    });
+    if(bytes(JSON.stringify(pages))>MAX_BYTES)throw Error("MangaAll invalid response size");
+    return {type:"page_list",pages};
+  }
+  // Development entrypoint only. Actual free-reader smoke and publication remain pending.
+  return Object.freeze({lookup,chapters,pages,readingReady:true});
+}

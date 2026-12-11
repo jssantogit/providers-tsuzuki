@@ -73,9 +73,10 @@ export async function apiJson(path, params = {}) {
   }
 }
 
-export async function searchTitles(title) {
+export async function searchTitles(title, language) {
   return apiJson("/api/titles", {
     keyword: title,
+    languages: [language],
     page: 1,
     limit: 20,
   });

@@ -4,7 +4,7 @@ const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 export const MANGAALL_USER_AGENT = "Tsuzuki-MangaAll/0.1 (+https://github.com/jssantogit/providers-tsuzuki)";
 
 export function makeClient(origin, allowedPaths) {
-  return async function api(method, pathname, query = [], body = null) {
+  return async function api(method, pathname, query = [], body = null, referer = origin + "/") {
     if (!allowedPaths.some((rule) => typeof rule === "string" ? pathname === rule : rule.test(pathname))) {
       throw new Error("MangaAll unsupported endpoint");
     }
@@ -12,12 +12,19 @@ export function makeClient(origin, allowedPaths) {
     if (method === "POST" && (body === null || typeof body !== "object")) {
       throw new Error("MangaAll invalid POST body");
     }
+    // Optional chapter-specific referer must remain an ordinary same-origin URL.
+    if (typeof referer !== "string" || !referer.startsWith(origin + "/") ||
+        /[\\\x00-\x20\x7f?#]/u.test(referer) ||
+        referer.slice(origin.length + 1).split("/").some(segment => segment === "." || segment === "..") ||
+        /%(?:2e|2f|5c)/i.test(referer)) {
+      throw new Error("MangaAll invalid referer");
+    }
     const params = query.map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(String(v))).join("&");
     const url = origin + pathname + (params ? "?" + params : "");
     const headers = {
       Accept: "application/json",
       Origin: origin,
-      Referer: origin + "/",
+      Referer: referer,
       "User-Agent": MANGAALL_USER_AGENT,
     };
     if (method === "POST") headers["Content-Type"] = "application/json";
@@ -28,7 +35,9 @@ export function makeClient(origin, allowedPaths) {
     try { envelope = JSON.parse(result); } catch (_) { throw new Error("MangaAll invalid HTTP response"); }
     if (!Number.isInteger(envelope?.statusCode)) throw new Error("MangaAll invalid HTTP response");
     if (envelope.statusCode < 200 || envelope.statusCode >= 300) {
-      throw new Error("MangaAll HTTP " + envelope.statusCode);
+      const error = new Error("MangaAll HTTP " + envelope.statusCode);
+      error.httpStatus = envelope.statusCode;
+      throw error;
     }
     if (typeof envelope.body !== "string" || envelope.body.length > MAX_RESPONSE_BYTES) {
       throw new Error("MangaAll invalid response size");
@@ -61,7 +70,7 @@ export function dateMillis(raw) {
 }
 export function facetLang(input) {
   const lang = input?.binding?.facetId || "en";
-  if (lang !== "en" && lang !== "pt-br") throw new Error("MangaAll unsupported language");
+  if (!["en", "pt-br", "pt", "es"].includes(lang)) throw new Error("MangaAll unsupported language");
   return lang;
 }
 

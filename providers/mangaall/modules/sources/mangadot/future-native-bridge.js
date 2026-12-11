@@ -3,7 +3,7 @@
 // this wrapper does not grant canonical work/edition or Reader permissions.
 const WORK=/^mangadot:([1-9][0-9]{0,15})$/;
 const CHAPTER=/^mangadot:(?:uploads|chapters):[1-9][0-9]{0,15}$/;
-const CURSOR=/^m1:([1-9][0-9]{0,15}):(en|pt-br):([a-f0-9]{16}):([1-9][0-9]{0,4})$/;
+const CURSOR=/^m1:([1-9][0-9]{0,15}):(en|pt-br|pt|es):([a-f0-9]{16}):([1-9][0-9]{0,4})$/;
 const FIELDS=['providerChapterId','rawLabel','rawNumber','title','language',
   'scanlationGroup','releaseDateMillis'];
 const MAX_ROWS=16000,MAX_PAGE_ROWS=256,MAX_WIRE=48*1024;
@@ -96,7 +96,7 @@ export async function futureMangaDotChaptersViaNativeHost(input,host) {
   const workId=input?.binding?.externalWorkId;
   const match=typeof workId==='string'?WORK.exec(workId):null;
   const language=input?.binding?.facetId??'en';
-  if(!match||!['en','pt-br'].includes(language)) fail('INVALID_SOURCE_SCOPE');
+  if(!match||!['en','pt-br','pt','es'].includes(language)) fail('INVALID_SOURCE_SCOPE');
   if(!host||typeof host.start!=='function'||typeof host.next!=='function') {
     fail('NATIVE_BRIDGE_UNAVAILABLE');
   }

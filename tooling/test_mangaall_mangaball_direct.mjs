@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import {pathToFileURL} from "node:url";
+const root=process.argv[2]??"providers/mangaall";
+const {createMangaBallDirectAdapter}=await import(pathToFileURL(path.join(root,"modules/sources/mangaball/main.js")).href);
+let blocked=false, wrongLanguage=false, foreign=false, missingIdentity=false, duplicate=false;
+const calls=[];
+const adapter=createMangaBallDirectAdapter(async(method,route,query,body)=>{
+  calls.push({method,route,query,body});
+  if(blocked)throw Object.assign(Error("MangaAll HTTP 403"),{httpStatus:403});
+  if(route.endsWith("search-advanced"))return {data:[{id:"work",name:"Fixture"}],pagination:{page:1,total_pages:1}};
+  if(route.includes("/title/detail/"))return {data:{id:"work",name:"Fixture",author:[{name:"Writer"}]}};
+  if(route.endsWith("chapter-listing-by-title-id"))return {ALL_CHAPTERS:[{number_float:1,translations:["en","pt-br","pt-pt","es"].map(language=>({id:"c-"+language,language,title_id:"work",group:{name:"Group "+language}}))}]};
+  assert.equal(route,"/api/v1/chapter-detail");
+  const chapter=Object.fromEntries(query).chapter_id;
+  const language=chapter.slice(2);
+  const first=foreign?"https://foreign.invalid/page.webp":"/storage/one.webp";
+  const pages=[first,duplicate?first:"/storage/two.webp"];
+  return {data:{chapter:{...(missingIdentity?{}:{id:chapter,title_id:"work",language:wrongLanguage?"fr":language}),pages}}};
+});
+for(const language of ["en","pt-br","pt","es"]){
+  const found=await adapter.lookup({titles:["Fixture"],requestedLanguage:language,diagnosticsVersion:1,editorialEvidenceVersion:1,coverageEvidenceVersion:1});
+  assert.deepEqual(found.items[0].authors,["Writer"]);
+  assert.equal(found.items[0].coverageObservedCount,1);
+  const binding={externalWorkId:"mangaball:work",facetId:language};
+  const chapter=(await adapter.chapters({binding})).items[0];
+  assert.equal(chapter.language,language);
+  assert.equal(chapter.rawNumber,1);
+  assert.equal((await adapter.pages({binding,providerChapterId:chapter.providerChapterId})).pages.length,2);
+}
+const binding={externalWorkId:"mangaball:work",facetId:"pt-br"},providerChapterId="mangaball:c-pt-br";
+wrongLanguage=true;
+await assert.rejects(adapter.pages({binding,providerChapterId}),/language mismatch/);
+wrongLanguage=false;foreign=true;
+await assert.rejects(adapter.pages({binding,providerChapterId}),/untrusted image origin/);
+foreign=false;duplicate=true;
+await assert.rejects(adapter.pages({binding,providerChapterId}),/duplicate page/);
+duplicate=false;missingIdentity=true;
+assert.equal((await adapter.pages({binding,providerChapterId})).pages.length,2);
+await assert.rejects(adapter.pages({binding,providerChapterId:"mangaball:unknown"}),/work or language mismatch/);
+blocked=true;const before=calls.length;
+await assert.rejects(adapter.lookup({titles:["Fixture"],requestedLanguage:"en"}),e=>e.httpStatus===403);
+assert.equal(calls.length,before+1);
+console.log("MANGAALL_MANGABALL_DIRECT=PASS");

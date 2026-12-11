@@ -1,3 +1,4 @@
+import { assertUnifiedManifestContract } from "./mangaall_unified_manifest_contract.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -7,24 +8,7 @@ const dir = path.resolve("providers/mangaall");
 const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
 assert.equal(manifest.id, "app.tsuzuki.mangaall");
 assert.equal(manifest.name, "MangaAll");
-assert.ok(
-  (manifest.publication === "development" && manifest.version.name === "0.5.5-dev") ||
-  (manifest.publication === "release" && manifest.version.name === "0.5.5"),
-  "code10 source is staged only; no approval or release signed yet",
-);
-assert.equal(manifest.version.code, 10);
-const code10LockPath = "review/mangaall-code10/approved-artifact.json";
-assert.equal(fs.existsSync(code10LockPath), manifest.publication === "release",
-  "releasing a code10 source requires an exact operator-approved source lock");
-if (fs.existsSync(code10LockPath)) {
-  const approval = JSON.parse(fs.readFileSync(code10LockPath, "utf8"));
-  assert.equal(approval.reviewStatus, "approved");
-  assert.equal(approval.versionCode, 10);
-}
-assert.deepEqual(manifest.capabilities.map((cap) => cap.id), [
-  "reading.lookup", "reading.chapters", "reading.pages",
-]);
-assert.deepEqual(manifest.contentLanguages, ["en", "pt-br"]);
+assertUnifiedManifestContract(manifest);
 const origins = new Set(manifest.permissions.network.origins);
 for (const origin of ["https://api.mangadex.org", "https://mangadot.net", "https://mangafire.to"]) {
   assert.ok(origins.has(origin), "a source must be granted in the single signed manifest");

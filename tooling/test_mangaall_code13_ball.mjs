@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import {pathToFileURL} from "node:url";
+const root=process.argv[2];
+const {default:pkg}=await import(pathToFileURL(path.join(root,"main.js")).href);
+const {default:ball}=await import(pathToFileURL(path.join(root,"modules/sources/mangaball/main.js")).href);
+const reading=ball.reading;
+const languages=["en","pt-br","pt","es"];
+let facet="en",refused=false,foreign=false,wrongWork=false,foreignImage=false,large=false;
+const requests=[];
+const rows=()=>Array.from({length:large?220:1},(_,i)=>({
+  number_float:i+1,translations:languages.map(lang=>({id:"B-"+lang+"-"+i,lang:lang==="pt"?"pt-pt":lang,name:"Fixture"})),
+}));
+globalThis.tsuzuki={http:{async request(method,raw,headers,body){
+  const u=new URL(raw);requests.push({method,u});
+  assert.equal(JSON.parse(headers)["User-Agent"].startsWith("Tsuzuki-MangaAll/"),true);
+  // Other real adapters intentionally unavailable here. They must not erase Ball.
+  if(u.hostname!=="mangaball.com") return JSON.stringify({statusCode:403,body:""});
+  if(refused) return JSON.stringify({statusCode:403,body:""});
+  let data;
+  if(u.pathname==="/api/v1/title/search-advanced") data={code:200,data:[{id:"B123",name:"Fixture"}],pagination:{page:1,total_pages:1}};
+  else if(u.pathname==="/api/v1/title/detail/B123") data={code:200,data:{id:"B123",name:"Fixture",alternateName:["Fixture alias"],author:[{name:"Writer"}]}};
+  else if(u.pathname==="/api/v1/chapter/chapter-listing-by-title-id"){
+    assert.equal(method,"POST");assert.equal(JSON.parse(body).title_id,"B123");
+    data={code:200,ALL_CHAPTERS:rows()};
+  }else if(u.pathname==="/api/v1/chapter-detail"){
+    const id=u.searchParams.get("chapter_id");
+    data={code:200,data:{chapter:{id,title_id:wrongWork?"B999":"B123",lang:foreign?"fr":facet==="pt"?"pt-pt":facet,
+      pages:[foreignImage?"https://evil.example/storage/a.png":"https://mangaball.com/storage/a.png"]}}};
+  }else throw Error("Unexpected endpoint");
+  return JSON.stringify({statusCode:200,body:JSON.stringify(data)});
+}}};
+for(const language of languages){
+  facet=language;
+  const input={titles:["Fixture"],requestedLanguage:facet,diagnosticsVersion:1,editorialEvidenceVersion:1,coverageEvidenceVersion:1};
+  const lookup=await reading.lookup(input);
+  assert.equal(lookup.items[0].detailOutcome,"VERIFIED_WITH_ALIASES");
+  assert.deepEqual(lookup.items[0].authors,["Writer"]);
+  assert.equal(lookup.items[0].coverageObservedCount,1);
+  assert.equal(lookup.items[0].coverageOutcome,"OBSERVED");
+  const binding={providerId:"app.tsuzuki.mangaall",externalWorkId:"mangaball:B123",facetId:facet};
+  const inv=await pkg.reading.chapters({binding});
+  assert.equal(inv.items.length,1);
+  const chapter=inv.items[0];
+  assert.equal(chapter.language,facet);
+  assert.equal(chapter.rawNumber,1);
+  const delivery=await pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId});
+  assert.equal(delivery.pages.length,1);
+  foreign=true;await assert.rejects(pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId}),/language mismatch/);foreign=false;
+  wrongWork=true;await assert.rejects(pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId}),/work mismatch/);wrongWork=false;
+  foreignImage=true;await assert.rejects(pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId}),/untrusted image origin/);foreignImage=false;
+  const before=requests.length;
+  await assert.rejects(pkg.reading.pages({binding,providerChapterId:"mangadex:abc"}),/source mismatch/);
+  assert.equal(requests.length,before);
+  large=true;
+  const first=await pkg.reading.chapters({binding});
+  assert.ok(first.nextCursor);assert.equal(first.items.length,100);
+  const second=await pkg.reading.chapters({binding,cursor:first.nextCursor});
+  assert.equal(second.items.length,100);
+  const last=await pkg.reading.chapters({binding,cursor:second.nextCursor});
+  assert.equal(last.items.length,20);assert.equal(last.nextCursor,null);
+  assert.equal(new Set([...first.items,...second.items,...last.items].map(x=>x.providerChapterId)).size,220);
+  const previous=requests.length;
+  await assert.rejects(pkg.reading.chapters({binding:{...binding,facetId:facet==="en"?"pt":"en"},cursor:first.nextCursor}),/invalid cursor/);
+  assert.equal(requests.length,previous);
+  large=false;
+  await assert.rejects(pkg.reading.chapters({binding,cursor:first.nextCursor}),/inventory changed/);
+}
+refused=true;
+const previous=requests.length;
+await assert.rejects(reading.lookup({titles:["Fixture"],requestedLanguage:"en"}),/HTTP 403/);
+assert.equal(requests.length,previous+1);
+console.log("MANGAALL_CODE13_BALL=PASS|facets=4|details=PASS|coverage=PASS|chapters=PASS|pages=PASS|wrong_work_and_facet=DENIED|pagination=PASS|refusal=NO_RETRY|OFFLINE_ONLY");

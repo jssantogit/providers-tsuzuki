@@ -5,15 +5,29 @@
  * The existing, tested MangaFire implementation is reused without changing
  * its standalone ID or requiring its standalone package to be installed.
  */
+import { assertReadingReadyAdapters } from "./modules/router.js";
+import { withRouterTelemetry } from "./modules/router-telemetry.js";
 import { createMangaAllLookupV2Candidate } from "./modules/v2-candidate.js";
 import mangaDex from "./modules/sources/mangadex/main.js";
 import mangaDot from "./modules/sources/mangadot/future-main.js";
 import mangaFire from "./modules/sources/mangafire/main.js";
+import mangaBall from "./modules/sources/mangaball/main.js";
+import oniSaga from "./modules/sources/onisaga/main.js";
+import { createWebcomicsAdapter } from "./modules/sources/webcomics/reading.js";
+import { createAtsumaruAdapter } from "./modules/sources/atsumaru/reading.js";
+
+const sourceIds = ["mangadex", "mangadot", "mangafire", "mangaball", "atsumaru", "onisaga", "webcomics"];
+
+const adapters = assertReadingReadyAdapters({
+  mangadex: mangaDex.reading,
+  mangadot: mangaDot.reading,
+  mangafire: mangaFire.reading,
+  mangaball: mangaBall.reading,
+  atsumaru: createAtsumaruAdapter(),
+  onisaga: oniSaga.reading,
+  webcomics: createWebcomicsAdapter(),
+}, sourceIds);
 
 export default {
-  reading: createMangaAllLookupV2Candidate({
-    mangadex: mangaDex.reading,
-    mangadot: mangaDot.reading,
-    mangafire: mangaFire.reading,
-  }),
+  reading: withRouterTelemetry(observe => createMangaAllLookupV2Candidate(adapters, sourceIds, observe)),
 };

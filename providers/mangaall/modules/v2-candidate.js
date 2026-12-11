@@ -9,10 +9,9 @@
  * V2 observations are NOT V1 ProviderPage items, complete catalog snapshots,
  * approved editions, chapter grants, or Reader permission.
  */
-import { createMangaAllReading, lookupTitleMatches } from "./router.js";
+import { createMangaAllReading, lookupTitleMatches, validateSourceOrder } from "./router.js";
 
 export const SOURCE_ORDER = Object.freeze(["mangadex", "mangadot", "mangafire"]);
-const SOURCE_SET = new Set(SOURCE_ORDER);
 const MAX_OBSERVED_PER_SOURCE = 32;
 const MAX_HOST_V2_BYTES = 48 * 1024;
 function utf8ByteLength(text) {
@@ -84,7 +83,8 @@ function safeCandidate(source, raw, titles) {
  * For V2, emit a *different* envelope with no V1 "items" property.
  * Host must explicitly validate V2 before consuming it; this is not deployed.
  */
-export function createMangaAllLookupV2Candidate(adapters) {
+export function createMangaAllLookupV2Candidate(adapters, enabledSources = SOURCE_ORDER, observe = () => {}) {
+  const sourceOrder = validateSourceOrder(enabledSources);
   if (!adapters || typeof adapters !== "object") throw Error("MangaAll adapters required");
   // A single mutable active audit corrupts V2 evidence if a V1 lookup or
   // another read-only audit interleaves with awaited source HTTP. Keep each
@@ -92,7 +92,7 @@ export function createMangaAllLookupV2Candidate(adapters) {
   // router's request spread; never expose it in the Provider JSON result.
   const tokenKey = Symbol("mangaall.v2.audit");
   const audits = new Map();
-  const wrapped = Object.fromEntries(SOURCE_ORDER.map(source => {
+  const wrapped = Object.fromEntries(sourceOrder.map(source => {
     const original = adapters[source];
     return [source, {
       ...original,
@@ -109,7 +109,7 @@ export function createMangaAllLookupV2Candidate(adapters) {
               lookupFailureCode: page.lookupFailureCode,
               lookupHttpStatus: page.lookupHttpStatus,
             });
-            if (source === "mangafire" && (observed.failure.code === "CHALLENGE_BLOCKED" ||
+            if ((sourceOrder.length > SOURCE_ORDER.length || source === "mangafire") && (observed.failure.code === "CHALLENGE_BLOCKED" ||
                 [401, 403, 404, 429].includes(observed.failure.httpStatus))) observed.failure.retryable = false;
             return page; // no mutation of original adapter response
           }
@@ -138,14 +138,14 @@ export function createMangaAllLookupV2Candidate(adapters) {
         } catch (error) {
           observed.status = "FAILED";
           observed.failure = classifiedFailure(error);
-          if (source === "mangafire" && (observed.failure.code === "CHALLENGE_BLOCKED" ||
+          if ((sourceOrder.length > SOURCE_ORDER.length || source === "mangafire") && (observed.failure.code === "CHALLENGE_BLOCKED" ||
               [401, 403, 404, 429].includes(observed.failure.httpStatus))) observed.failure.retryable = false;
           throw error; // original router handles the same error
         }
       },
     }];
   }));
-  const router = createMangaAllReading(wrapped);
+  const router = createMangaAllReading(wrapped, sourceOrder, observe);
 
   return Object.freeze({
     // Source-scoped chapters and pages retain the original router's V1
@@ -154,7 +154,7 @@ export function createMangaAllLookupV2Candidate(adapters) {
     pages: (input) => router.pages(input),
     async lookup(input) {
       if (input?.diagnosticsVersion !== 2) return router.lookup(input);
-      const perSource = Object.fromEntries(SOURCE_ORDER.map(source => [source, {
+      const perSource = Object.fromEntries(sourceOrder.map(source => [source, {
         source, attempts: 0, status: "NOT_QUERIED", pageComplete: null,
         failure: null, candidates: [], truncated: false, unsafeCandidate: false,
       }]));
@@ -166,7 +166,7 @@ export function createMangaAllLookupV2Candidate(adapters) {
       } finally {
         audits.delete(token);
       }
-      const sourceStatuses = SOURCE_ORDER.map(source => {
+      const sourceStatuses = sourceOrder.map(source => {
         const found = perSource[source];
         return {
           source, attempts: found.attempts, status: found.status,
@@ -185,7 +185,7 @@ export function createMangaAllLookupV2Candidate(adapters) {
       const firstPage = input.cursor == null;
       const complete = !partial && !globalFailure && firstPage && allCompleted &&
         legacy?.nextCursor == null;
-      const observedCandidates = SOURCE_ORDER.flatMap(source => perSource[source].candidates);
+      const observedCandidates = sourceOrder.flatMap(source => perSource[source].candidates);
       // Do not provide a V1 ProviderPage or any 'authorized' work ID.
       // Partial source evidence cannot become chapters, preferred sources,
       // canonical snapshots or Reader input.
@@ -206,9 +206,16 @@ export function createMangaAllLookupV2Candidate(adapters) {
       // metadata, and mark the affected source INCOMPLETE. Never report a
       // complete lookup after dropping even one observed candidate.
       while (utf8ByteLength(JSON.stringify(envelope)) > MAX_HOST_V2_BYTES) {
-        const removed = envelope.observedCandidates.pop();
-        if (!removed) throw Error("MangaAll V2 envelope exceeds Host budget");
-        const source = sourceStatuses.find(item => item.source === removed.source);
+        // Preserve source diversity within the bounded diagnostic envelope:
+        // trim the lowest-ranked observation of the most represented source,
+        // not every candidate from the sources at the end of the registry.
+        const source = sourceStatuses.reduce((largest, entry) =>
+          entry.observedCandidates >= largest.observedCandidates ? entry : largest);
+        if (!source.observedCandidates) throw Error("MangaAll V2 envelope exceeds Host budget");
+        let index = envelope.observedCandidates.length - 1;
+        while (index >= 0 && envelope.observedCandidates[index].source !== source.source) index--;
+        if (index < 0) throw Error("MangaAll V2 observation count mismatch");
+        envelope.observedCandidates.splice(index, 1);
         source.observedCandidates--;
         source.observationsTruncated = true;
         envelope.lookupComplete = false;
