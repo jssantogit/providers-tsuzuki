@@ -331,7 +331,7 @@ jobs:
           retention-days: 7
 
   code13-expanded-candidate:
-    name: Code13 expanded real package (unsigned, offline)
+    name: Code13 expanded real package (unsigned, offline release preflight)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -345,14 +345,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Verify signed baseline and development-only manifest
+      - name: Verify signed baseline and explicit candidate manifest
         run: |
           set -euo pipefail
           git diff --exit-code 45ea311bd2ab58d136df7d10caa963d8b00ab0a8 -- dist repository providers/mangafire
           node tooling/verify_index.mjs
           node --input-type=module -e 'import fs from "node:fs"; import {assertUnifiedManifestContract} from "./tooling/mangaall_unified_manifest_contract.mjs"; assertUnifiedManifestContract(JSON.parse(fs.readFileSync("providers/mangaall/manifest.json","utf8")))'
           python3 tooling/check_repository.py
-      - name: Build the real development entrypoint without source overlays
+      - name: Build the real candidate entrypoint without source overlays
         run: |
           set -euo pipefail
           python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code13.tsz"
@@ -367,10 +367,14 @@ jobs:
           node tooling/test_mangaall_development_entrypoint.mjs "$dir"
       - name: Expanded router and partial-source regression
         run: npm run test:mangaall-expansion
-      - name: Upload unsigned development package for independent Host replay only
+      - name: Code13 release gate denies implicit or unreviewed publication
+        run: python3 -m unittest discover -s tooling -p 'test_mangaall_code13_publication_gate.py' -v
+      - name: Record exact unsigned candidate digest
+        run: sha256sum "$RUNNER_TEMP/code13.tsz"
+      - name: Upload unsigned candidate for independent review only
         uses: actions/upload-artifact@v4
         with:
-          name: mangaall-code13-expanded-UNSIGNED-OFFLINE
+          name: mangaall-code13-UNSIGNED-RELEASE-PREFLIGHT
           path: ${{ runner.temp }}/code13.tsz
           if-no-files-found: error
           retention-days: 7

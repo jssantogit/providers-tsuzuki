@@ -25,8 +25,12 @@ export function assertUnifiedManifestContract(manifest, root = process.cwd()) {
     assert.equal(hasLock, manifest.publication === "release");
     assert.deepEqual(manifest.contentLanguages, ["en", "pt-br"]);
   } else {
-    assert.deepEqual(manifest.version, { name: "0.7.0-dev", code: 13 });
-    assert.equal(manifest.publication, "development", "code13 cannot be implicitly published");
+    assert.equal(manifest.version.code, 13);
+    assert.ok(
+      (manifest.publication === "development" && manifest.version.name === "0.7.0-dev") ||
+      (manifest.publication === "release" && manifest.version.name === "0.7.0"),
+      "code13 release identity must be explicit; publication still requires the signed release gate",
+    );
     assert.equal(manifest.minHostApi, 2);
     assert.deepEqual(manifest.contentLanguages, ["en", "pt-br", "pt", "es"]);
     assert.equal(manifest.permissions.network.localNetwork, false);

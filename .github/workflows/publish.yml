@@ -23,6 +23,14 @@ on:
         description: 'Exact independently reviewed code11 artifact SHA256'
         required: false
         type: string
+      mangaall_code13_authorization:
+        description: 'Reviewed MangaAll 0.7.0/code13 only: PUBLISH_MANGAALL_CODE13'
+        required: false
+        type: string
+      mangaall_code13_sha256:
+        description: 'Exact independently reviewed code13 RELEASE artifact SHA256'
+        required: false
+        type: string
   push:
     branches:
       - main
@@ -80,6 +88,8 @@ jobs:
           MANGAALL_CODE10_APPROVED_SHA256: ${{ inputs.mangaall_code10_sha256 || '' }}
           MANGAALL_CODE11_AUTHORIZATION: ${{ inputs.mangaall_code11_authorization || '' }}
           MANGAALL_CODE11_APPROVED_SHA256: ${{ inputs.mangaall_code11_sha256 || '' }}
+          MANGAALL_CODE13_AUTHORIZATION: ${{ inputs.mangaall_code13_authorization || '' }}
+          MANGAALL_CODE13_APPROVED_SHA256: ${{ inputs.mangaall_code13_sha256 || '' }}
         run: python3 tooling/mangaall_publication_gate.py
       - name: Prepare stable one-link repository bootstrap
         run: node tooling/build_enrollment.mjs
