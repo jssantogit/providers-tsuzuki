@@ -450,11 +450,14 @@ jobs:
           python3 -m zipfile -e "$RUNNER_TEMP/code14.tsz" "$dir"
           printf '{"type":"module"}\n' > "$dir/package.json"
           node tooling/test_mangaall_code14_ball.mjs "$dir"
+          node tooling/test_mangaall_development_entrypoint.mjs "$dir"
           node tooling/test_mangaall_mangaball_direct.mjs "$dir"
           node tooling/test_mangaall_atsumaru_direct.mjs "$dir"
           node tooling/test_mangaall_onisaga_kagane_direct.mjs "$dir"
           node tooling/test_mangaall_comikey_webcomics.mjs "$dir"
           sha256sum "$RUNNER_TEMP/code14.tsz"
+      - name: Expanded provider regression suite
+        run: npm run test:mangaall-expansion
       - name: Verify no earlier approval can publish code14
         run: |
           python3 - <<'PY'
