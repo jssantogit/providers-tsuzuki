@@ -252,7 +252,7 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
       const url=trustedImageUrl(raw,ORIGIN);
       if(seen.has(url)) throw Error("MangaAll duplicate page");
       seen.add(url);
-      return {url,headers:{Referer:ORIGIN+"/"}};
+      return {url,headers:{Origin:ORIGIN,Referer:ORIGIN+"/"}};
     });
     if(bytes(JSON.stringify(result))>MAX_PAGE_BYTES) throw Error("MangaAll invalid response size");
     return {type:"page_list",pages:result};

@@ -12,7 +12,7 @@ const {default:pkg}=await import(pathToFileURL(path.join(root,"main.js")).href);
 const {default:ball}=await import(pathToFileURL(path.join(root,"modules/sources/mangaball/main.js")).href);
 const reading=ball.reading;
 const languages=["en","pt-br","pt","es"];
-let facet="en",refused=false,foreign=false,wrongWork=false,foreignImage=false,large=false;
+let facet="en",refused=false,foreign=false,wrongWork=false,foreignImage=false,cdnImage=false,large=false;
 const requests=[];
 const rows=()=>Array.from({length:large?220:1},(_,i)=>({
   number_float:i+1,translations:languages.map(lang=>({id:"B-"+lang+"-"+i,lang:lang==="pt"?"pt-pt":lang,name:"Fixture"})),
@@ -38,7 +38,8 @@ globalThis.tsuzuki={http:{async request(method,raw,headers,body){
   }else if(u.pathname==="/api/v1/chapter-detail"){
     const id=u.searchParams.get("chapter_id");
     data={code:200,data:{chapter:{id,title_id:wrongWork?"B999":"B123",lang:foreign?"fr":facet==="pt"?"pt-pt":facet,
-      pages:[foreignImage?"https://evil.example/storage/a.png":"https://mangaball.net/storage/a.png"]}}};
+      pages:[foreignImage?"https://evil.example/storage/a.png":cdnImage?
+        "https://img.poke-black-and-white.net/storage/a.png":"https://mangaball.net/storage/a.png"]}}};
   }else throw Error("Unexpected endpoint");
   return JSON.stringify({statusCode:200,body:JSON.stringify(data)});
 }}};
@@ -59,6 +60,12 @@ for(const language of languages){
   const delivery=await pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId});
   assert.equal(delivery.pages.length,1);
   assert.equal(new URL(delivery.pages[0].url).hostname,"mangaball.net");
+  assert.equal(delivery.pages[0].headers.Origin,"https://mangaball.net");
+  cdnImage=true;
+  const cdnDelivery=await pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId});
+  assert.equal(new URL(cdnDelivery.pages[0].url).hostname,"img.poke-black-and-white.net");
+  assert.equal(new URL(cdnDelivery.pages[0].url).pathname.startsWith("/storage/"),true);
+  cdnImage=false;
   foreign=true;await assert.rejects(pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId}),/language mismatch/);foreign=false;
   wrongWork=true;await assert.rejects(pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId}),/work mismatch/);wrongWork=false;
   foreignImage=true;await assert.rejects(pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId}),/untrusted image origin/);foreignImage=false;
