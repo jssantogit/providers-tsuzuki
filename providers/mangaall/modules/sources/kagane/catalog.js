@@ -35,15 +35,61 @@ function fingerprint(rows) {
   return (hash >>> 0).toString(16).padStart(8,"0");
 }
 export function createKaganeCatalogTransport(request = makeClient(ORIGIN, [
-  "/api/v2/search/series", /^\/api\/v2\/series\/[A-Za-z0-9_-]{1,64}(?:\/books\/index)?$/,
+  "/api/v2/search/series", /^\\/api\\/v2\\/series\\/[A-Za-z0-9_-]{1,64}(?:\\/books\\/index)?$/,
 ])) {
-  return async (method, path, query = [], body = null) => {
+  return async (method, path, query = [], body = null, referer = ORIGIN + "/", extraHeaders = {}) => {
+    const challengePath = path === "/api/integrity" ||
+      /^\\/api\\/v2\\/books\\/[A-Za-z0-9_-]{1,64}$/.test(path);
+    if (challengePath) {
+      if (method !== "POST" || (path === "/api/integrity" && query.length !== 0) ||
+          (path !== "/api/integrity" && (query.length !== 1 || query[0][0] !== "intent" || query[0][1] !== "Read")) ||
+          (body !== null && (typeof body !== "object" || Array.isArray(body)))) {
+        throw Error("MangaAll unsupported endpoint");
+      }
+      const headers = {
+        Accept: "application/json",
+        Origin: ORIGIN,
+        Referer: ORIGIN + "/",
+        "User-Agent": "Tsuzuki-MangaAll/0.1",
+      };
+      for (const [name, value] of Object.entries(extraHeaders)) {
+        if (name !== "x-integrity-token" || typeof value !== "string" ||
+            !/^[A-Za-z0-9._~-]{16,4096}$/.test(value)) {
+          throw Error("MangaAll invalid request header");
+        }
+        headers[name] = value;
+      }
+      const params = query.map(([key, value]) =>
+        encodeURIComponent(key) + "=" + encodeURIComponent(String(value))).join("&");
+      const url = ORIGIN + path + (params ? "?" + params : "");
+      const raw = await globalThis.tsuzuki.http.request(
+        "POST", url, JSON.stringify(headers), body === null ? "" : JSON.stringify(body),
+      );
+      let envelope;
+      try { envelope = JSON.parse(raw); } catch { throw Error("MangaAll invalid HTTP response"); }
+      if (!Number.isInteger(envelope?.statusCode)) throw Error("MangaAll invalid HTTP response");
+      if (envelope.statusCode < 200 || envelope.statusCode >= 300) {
+        const error = Error("MangaAll HTTP " + envelope.statusCode);
+        error.httpStatus = envelope.statusCode;
+        throw error;
+      }
+      if (typeof envelope.body !== "string" || envelope.body.length > 2 * 1024 * 1024) {
+        throw Error("MangaAll invalid response size");
+      }
+      let value;
+      try { value = JSON.parse(envelope.body); } catch { throw Error("MangaAll invalid JSON"); }
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("MangaAll invalid API response");
+      return value;
+    }
+    if (Object.keys(extraHeaders).length !== 0) throw Error("MangaAll invalid request header");
     if ((path === "/api/v2/search/series" && method !== "POST") ||
-        (path !== "/api/v2/search/series" && method !== "GET")) throw Error("MangaAll unsupported method");
-    return request(method,path,query,body);
+        (path !== "/api/v2/search/series" && method !== "GET")) {
+      throw Error("MangaAll unsupported method");
+    }
+    return request(method, path, query, body, referer);
   };
 }
-export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport()) {
+export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(), { allowPages = false } = {}) {
   async function detail(work) {
     const row = await api("GET","/api/v2/series/"+work);
     if (!safeText(row?.title,160) || (row.series_id != null && row.series_id !== work)) throw Error("MangaAll invalid API response");
@@ -65,7 +111,7 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
         data.last !== (page+1>=data.total_pages) ||
         data.content.length!==Math.min(LIMIT,Math.max(0,data.total_elements-page*LIMIT))) throw Error("MangaAll invalid API response");
     const items=[],seen=new Set();
-    let details=0;
+    let details=0,previews=0;
     for(const row of data.content) {
       const work=id(row?.series_id),title=safeText(row.title,160);
       if(!title||seen.has(work))throw Error("MangaAll invalid API response");
@@ -98,14 +144,35 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
             item.detailHttpStatus=error.httpStatus;
         }
       }
+      if (input.coverageEvidenceVersion === 1 && item.detailOutcome?.startsWith("VERIFIED") &&
+          item.authors?.length && previews < 1) {
+        previews++;
+        try {
+          const {items:observed}=await inventory(work,lang,info);
+          if(observed.length) {
+            item.coverageOutcome="OBSERVED";
+            item.coverageObservedCount=Math.min(200,observed.length);
+            item.coverageHasMore=observed.length>200;
+            const numbers=observed.slice(0,200).map(row=>row.rawNumber).filter(Number.isFinite);
+            if(numbers.length) {
+              item.coverageMinMilli=Math.round(Math.min(...numbers)*1000);
+              item.coverageMaxMilli=Math.round(Math.max(...numbers)*1000);
+            }
+          } else {
+            item.coverageOutcome="EMPTY";
+            item.coverageObservedCount=0;
+            item.coverageHasMore=false;
+          }
+        } catch { item.coverageOutcome="FAILED"; }
+      }
       items.push(item);
     }
     if(!data.last&&page===63)throw Error("MangaAll lookup cursor budget exhausted");
     return {items,nextCursor:data.last?null:String(page+1)};
   }
-  async function inventory(work, facet) {
+  async function inventory(work, facet, detailData = null) {
     const lang=language(facet);
-    const info=await detail(work);
+    const info=detailData ?? await detail(work);
     if(info.translated_language!==lang)throw Error("MangaAll chapter language mismatch");
     const data=await api("GET","/api/v2/series/"+work+"/books/index",[["fields","List"]]);
     if(!Array.isArray(data?.fields)||!Array.isArray(data.books)||!Array.isArray(data.groups)||
@@ -113,13 +180,14 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
         new Set(data.fields).size!==data.fields.length)throw Error("MangaAll invalid API response");
     const required=["book_id","title","released_at","page_count","sort_no","chapter_no","volume_no","group_ix"];
     if(required.some(f=>!data.fields.includes(f)))throw Error("MangaAll invalid API response");
-    const items=[],seen=new Set();
+    const items=[],seen=new Set(),pageCounts=new Map();
     for(const raw of data.books) {
       if(!Array.isArray(raw)||raw.length!==data.fields.length)throw Error("MangaAll invalid API response");
       const row=Object.fromEntries(data.fields.map((f,i)=>[f,raw[i]]));
       const book=id(row.book_id);
       if(seen.has(book)||!Number.isInteger(row.page_count)||row.page_count<0||!Array.isArray(row.group_ix))throw Error("MangaAll invalid API response");
       seen.add(book);
+      pageCounts.set(book,row.page_count);
       if(!row.page_count)continue;
       const groups=row.group_ix.map(i=>{
         if(!Number.isInteger(i)||i<0||i>=data.groups.length)throw Error("MangaAll invalid API response");
@@ -136,7 +204,7 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
     }
     // Stable numbering order; do not manufacture numbers from sort_no.
     items.sort((a,b)=>(a.rawNumber??Infinity)-(b.rawNumber??Infinity)||a.providerChapterId.localeCompare(b.providerChapterId));
-    return {items,info};
+    return {items,info,pageCounts};
   }
   async function chapters(input) {
     const work=id(sourceId(SOURCE,input?.binding?.externalWorkId));
@@ -187,7 +255,59 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport())
       url:ORIGIN+"/series/"+segment+"/reader/"+book,
     });
   }
-  async function pages() { throw Error("Kagane Reader access transport unavailable"); }
-  // An official-reader handoff is NOT a native page-list capability.
-  return Object.freeze({lookup,chapters,pages,officialReaderTarget,readingReady:false});
+  async function pages(input) {
+    if (!allowPages) throw Error("Kagane Reader access transport unavailable");
+    const work=id(sourceId(SOURCE,input?.binding?.externalWorkId));
+    const facet=input?.binding?.facetId;
+    language(facet);
+    const prefix=SOURCE+":"+work+":";
+    if(typeof input?.providerChapterId!=="string"||!input.providerChapterId.startsWith(prefix))
+      throw Error("MangaAll chapter source mismatch");
+    const book=id(input.providerChapterId.slice(prefix.length));
+    const {items:rows,pageCounts}=await inventory(work,facet);
+    if(!rows.some(row=>row.providerChapterId===prefix+book))
+      throw Error("MangaAll chapter work or language mismatch");
+    const expectedPages=pageCounts.get(book);
+    if(!Number.isInteger(expectedPages)||expectedPages<1||expectedPages>5000)
+      throw Error("MangaAll invalid API response");
+
+    // Use the site's ordinary integrity-token and chapter-read flow. No token
+    // reuse, challenge solving, alternate hosts, or retry after a refusal.
+    const integrity=await api("POST","/api/integrity",[],null);
+    const integrityToken=typeof integrity?.token==="string"?integrity.token:"";
+    if(!/^[A-Za-z0-9._~-]{16,4096}$/.test(integrityToken)||
+        !Number.isSafeInteger(integrity.exp)||integrity.exp<=0)
+      throw Error("MangaAll invalid API response");
+    const challenge=await api("POST","/api/v2/books/"+book,[["intent","Read"]],null,ORIGIN+"/",{
+      "x-integrity-token":integrityToken,
+    });
+    const accessToken=typeof challenge?.accessToken==="string"?challenge.accessToken:"";
+    const cacheUrl=typeof challenge?.cacheUrl==="string"?challenge.cacheUrl.replace(/\/$/,""):"";
+    const pages=challenge?.manifest?.pages;
+    if(!/^[A-Za-z0-9._~-]{16,4096}$/.test(accessToken)||
+        cacheUrl!=="https://kstatic.to"||!Array.isArray(pages)||
+        pages.length!==expectedPages||pages.length>5000)
+      throw Error("MangaAll invalid API response");
+    const seen=new Set();
+    const ordered=pages.map(row=>{
+      if(!Number.isSafeInteger(row?.pageNumber)||row.pageNumber<0||
+          !/^[A-Za-z0-9_-]{1,64}$/.test(row?.pageUuid||"")||
+          !/^(?:jpe?g|png|webp|jxl|avif)$/i.test(row?.ext||""))
+        throw Error("MangaAll invalid page metadata");
+      if(seen.has(row.pageNumber))throw Error("MangaAll invalid page metadata");
+      seen.add(row.pageNumber);
+      return row;
+    }).sort((a,b)=>a.pageNumber-b.pageNumber);
+    const start=ordered[0]?.pageNumber;
+    if((start!==0&&start!==1)||ordered.some((row,index)=>row.pageNumber!==start+index))
+      throw Error("MangaAll invalid page metadata");
+    return {
+      type:"page_list",
+      pages:ordered.map(row=>({
+        url:cacheUrl+"/api/v2/books/page/original/"+book+"/"+row.pageUuid+"."+row.ext+"?token="+encodeURIComponent(accessToken),
+        headers:{Referer:ORIGIN+"/"},
+      })),
+    };
+  }
+  return Object.freeze({lookup,chapters,pages,officialReaderTarget,readingReady:allowPages});
 }
