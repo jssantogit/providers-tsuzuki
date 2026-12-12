@@ -158,7 +158,7 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     }
     throw Error("unexpected route");
   });
-  const unknown=await previewOnly.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
+  const unknown=await previewOnly.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1});
   check(previewCalls===1&&unknown.items[0].coverageOutcome==="UNKNOWN"&&unknown.items[0].coverageObservedCount===undefined,"partial locked preview is not complete-empty");
   const sortCalls=[];
   let sortStatus=400;
@@ -172,10 +172,10 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     }
     throw Error("unexpected route");
   });
-  const fallback=await sortFallback.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
+  const fallback=await sortFallback.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1});
   check(sortCalls.join(",")==="asc,desc"&&fallback.items[0].coverageOutcome==="OBSERVED","explicit sort rejection falls back to known sort");
   sortCalls.length=0;sortStatus=403;
-  const denied=await sortFallback.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
+  const denied=await sortFallback.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1});
   check(sortCalls.join(",")==="asc"&&denied.items[0].coverageOutcome==="FAILED","no fallback on access denial");
   let membershipRequests=0;
   const shortRead=createWebcomicsAdapter(async(route,lang,body)=>{
