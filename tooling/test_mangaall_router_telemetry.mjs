@@ -40,4 +40,25 @@ assert.equal(beforeNetwork.length,1);
 release();
 await running;
 assert.equal(beforeNetwork.length,2);
+// Real router, synthetic public metadata; rejected rows cannot become candidates.
+const {createMangaAllReading}=await import(pathToFileURL(path.join(root,"modules/router.js")).href);
+const audit=[];
+const rows=[
+  {externalWorkId:"webcomics:1",title:"Example Work",detailOutcome:"VERIFIED_NO_ALIASES"},
+  {externalWorkId:"webcomics:2",title:"Different Work",aliases:["Other"],detailOutcome:"VERIFIED_WITH_ALIASES"},
+  {externalWorkId:"webcomics:3",title:"Example Work Extra",detailOutcome:"DETAIL_FAILED"},
+  {externalWorkId:"webcomics:4",title:"Unrelated"},
+];
+const router=createMangaAllReading({webcomics:{async lookup(){return {items:rows,nextCursor:null}}}},
+  ["webcomics"],event=>audit.push(event));
+const result=await router.lookup({titles:["Example Work"],requestedLanguage:"en"});
+assert.deepEqual(result.items.map(row=>row.externalWorkId),["webcomics:1"]);
+const received=audit.find(row=>row.outcome==="received");
+assert.equal(received.received,4);
+assert.equal(received.matched,1);
+assert.equal(received.filtered,3);
+assert.equal(received.rejectedDetailVerified,1);
+assert.equal(received.rejectedDetailFailed,1);
+assert.equal(received.rejectedDetailUnverified,1);
+assert.equal(received.rejectedAliasPresent,1);
 console.log("MANGAALL_ROUTER_TELEMETRY=PASS");

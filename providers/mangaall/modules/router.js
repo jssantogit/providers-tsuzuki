@@ -330,7 +330,23 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
                 page.nextCursor.length === 0 || page.nextCursor.length > MAX_SOURCE_CURSOR_LENGTH))) {
             throw new Error("MangaAll invalid source lookup response");
           }
-          const items = page.items.filter((candidate) => lookupTitleMatches(input.titles, candidate)).map((candidate) => {
+          const rejected = { rejectedDetailVerified: 0, rejectedDetailFailed: 0,
+            rejectedDetailUnverified: 0, rejectedAliasPresent: 0 };
+          const items = page.items.filter((candidate) => {
+            if (lookupTitleMatches(input.titles, candidate)) return true;
+            if (["VERIFIED_WITH_ALIASES", "VERIFIED_NO_ALIASES"].includes(candidate?.detailOutcome)) {
+              rejected.rejectedDetailVerified++;
+            } else if (candidate?.detailOutcome === "DETAIL_FAILED") {
+              rejected.rejectedDetailFailed++;
+            } else {
+              rejected.rejectedDetailUnverified++;
+            }
+            if (Array.isArray(candidate?.aliases) &&
+                candidate.aliases.some(alias => typeof alias === "string" && alias.trim())) {
+              rejected.rejectedAliasPresent++;
+            }
+            return false;
+          }).map((candidate) => {
             const id = candidate?.externalWorkId;
             if (typeof id !== "string" || !id.length) {
               throw new Error("MangaAll invalid source candidate");
@@ -360,7 +376,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
           }
           await emit({ stage: "lookup", source, language, outcome: "received", received: page.items.length,
             matched: items.length, filtered: page.items.length - items.length, terminal: page.nextCursor == null,
-            ...counts, elapsedMs: Math.max(0, Date.now() - started) });
+            ...counts, ...rejected, elapsedMs: Math.max(0, Date.now() - started) });
           return { source, items, nextCursor: page.nextCursor ?? null, cursor, offset };
         } catch (error) {
           const failure = classifyLookupFailure(error);
