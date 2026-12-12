@@ -75,7 +75,7 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
   async function guardedRpc(route, input) {
     if (terminalStatus !== null) throw terminalHttpError(terminalStatus);
     try {
-      return await guardedRpc(route, input);
+      return await rpc(route, input);
     } catch (error) {
       const status = responseStatus(error);
       if (status === 301 || status === 403) terminalStatus = status;
