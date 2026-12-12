@@ -345,9 +345,22 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
             return candidate;
           });
           if (offset > items.length) throw new Error("MangaAll source page changed during continuation");
+          // Count-only diagnosis. These categories describe the existing filter;
+          // they neither admit additional matches nor establish editorial identity.
+          const counts = { primaryExact: 0, aliasExact: 0, qualifiedMatch: 0,
+            detailVerified: 0, detailFailed: 0, detailUnverified: 0, authorPresent: 0 };
+          for (const item of items) {
+            if (exactLookupTitleMatches(input.titles, item.title)) counts.primaryExact++;
+            else if (Array.isArray(item.aliases) && item.aliases.some(alias => exactLookupTitleMatches(input.titles, alias))) counts.aliasExact++;
+            else counts.qualifiedMatch++;
+            if (["VERIFIED_WITH_ALIASES", "VERIFIED_NO_ALIASES"].includes(item.detailOutcome)) counts.detailVerified++;
+            else if (item.detailOutcome === "DETAIL_FAILED") counts.detailFailed++;
+            else counts.detailUnverified++;
+            if (Array.isArray(item.authors) && item.authors.some(author => typeof author === "string" && author.trim())) counts.authorPresent++;
+          }
           await emit({ stage: "lookup", source, language, outcome: "received", received: page.items.length,
             matched: items.length, filtered: page.items.length - items.length, terminal: page.nextCursor == null,
-            elapsedMs: Math.max(0, Date.now() - started) });
+            ...counts, elapsedMs: Math.max(0, Date.now() - started) });
           return { source, items, nextCursor: page.nextCursor ?? null, cursor, offset };
         } catch (error) {
           const failure = classifyLookupFailure(error);
