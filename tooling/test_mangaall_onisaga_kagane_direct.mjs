@@ -43,6 +43,8 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
   }}};
   try {
     const oni=createOniSagaAdapter();
+    const normalized=await oni.lookup({titles:["Another alias","Fíxture!"],requestedLanguage:"en"});
+    check(normalized.items[0].authors?.[0]==="Writer","OniSaga exact normalized alias detail");
     check(oni.readingReady===true,"OniSaga ready");
     for(const [facet,upstream] of [["en","en"],["pt-br","pt-BR"],["pt","pt"],["es","es"]]){
       const binding={externalWorkId:"onisaga:fixture",facetId:facet};
