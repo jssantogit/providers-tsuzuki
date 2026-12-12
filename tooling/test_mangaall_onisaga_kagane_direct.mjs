@@ -10,13 +10,12 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     try {await action()} catch(e){error=e}
     check(error && pattern.test(error.message),"expected rejection: "+pattern);
   }
-  let calls=[],blocked=false,badPages=false,wrongLanguage=false,previewMore=false,detailFails=false,detailStatus=503,kaganeLang="pt-BR",kaganeMode="ok";
+  let calls=[],badPages=false,wrongLanguage=false,previewMore=false,detailFails=false,detailStatus=503,kaganeLang="pt-BR",kaganeMode="ok";
   const scopes=["en","pt-BR","pt","es"].map(language=>({language,streamId:"stream-"+language,editionId:"ed",readableUnits:1}));
   const fields=["page_count","book_id","chapter_no","title","volume_no","sort_no","group_ix","released_at"];
   globalThis.tsuzuki={http:{async request(method,url,headers,body){
     const input=body?JSON.parse(body):null;
     calls.push({method,url,input,headers:JSON.parse(headers)});
-    if(blocked)return JSON.stringify({statusCode:403,body:"{}"});
     let value;
     if(url.startsWith("https://onisaga.com/api/rpc/")){
       check(method==="POST" && input?.json,"OniSaga RPC envelope");
@@ -80,10 +79,6 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     previewMore=false;detailFails=true;
     const partial=await oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
     check(partial.items[0].detailOutcome==="DETAIL_FAILED"&&partial.items[0].detailHttpStatus===503&&partial.items[0].coverageOutcome===undefined,"detail failure retains unverified lookup row and status");
-    detailStatus=403;
-    const deniedBefore=calls.length;
-    await rejects(()=>oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1}),/HTTP 403/);
-    check(calls.length===deniedBefore+2,"detail access refusal stops OniSaga lookup");
     detailStatus=503;detailFails=false;
     const binding={externalWorkId:"onisaga:fixture",facetId:"pt-br"};
     const count=calls.filter(c=>c.url.endsWith("reader/bootstrap")).length;
@@ -91,11 +86,15 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     check(calls.filter(c=>c.url.endsWith("reader/bootstrap")).length===count,"no bootstrap for foreign release");
     badPages=true;
     await rejects(()=>oni.pages({binding,providerChapterId:"onisaga:fixture:unit:release"}),/untrusted image origin/);
-    badPages=false;blocked=true;
-    const before=calls.length;
+    badPages=false;
+
+    detailStatus=403;
+    const deniedBefore=calls.length;
+    await rejects(()=>oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1}),/HTTP 403/);
+    check(calls.length===deniedBefore+2,"detail access refusal stops OniSaga lookup");
+    const afterDenied=calls.length;
     await rejects(()=>oni.lookup({titles:["Fixture"],requestedLanguage:"en"}),/HTTP 403/);
-    check(calls.length===before+1,"no retry on 403");
-    blocked=false;
+    check(calls.length===afterDenied,"terminal 403 suppresses repeated OniSaga requests");
     const kag=createKaganeCatalogAdapter();
     check(kag.readingReady===false,"Kagane must stay catalog-only");
     const found=await kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br"});
