@@ -22,7 +22,7 @@ function terminalHttpError(status) {
   return error;
 }
 
-export function createMangaBallDirectAdapter(request = makeClient("https://mangaball.com", routes.map(([, route]) => route))) {
+export function createMangaBallDirectAdapter(request = makeClient("https://mangaball.net", routes.map(([, route]) => route))) {
   let terminalStatus = null;
   const guardedRequest = async (...args) => {
     if (terminalStatus !== null) throw terminalHttpError(terminalStatus);
