@@ -88,6 +88,33 @@ export function lookupTitleMatches(requestedTitles, candidate) {
   }));
 }
 
+// Content-free rejection reason. This mirrors the exact admission predicate;
+// it does not broaden matching or expose raw titles in diagnostics.
+function lookupTitleRejectionKind(requestedTitles, candidate) {
+  const requested = requestedTitles.map(lookupTitleTokens).filter(terms => terms.length);
+  const names = [candidate?.title, ...(Array.isArray(candidate?.aliases) ? candidate.aliases : [])]
+    .map(lookupTitleTokens).filter(tokens => tokens.length);
+  if (!names.length) return "rejectedNoUsableTitle";
+  let prefixUnqualified = false, containsNotPrefix = false, tokenOverlap = false;
+  for (const terms of requested) {
+    for (const found of names) {
+      if (terms.some(term => found.includes(term))) tokenOverlap = true;
+      for (let start = 0; start <= found.length - terms.length; start++) {
+        if (!terms.every((term, index) => found[start + index] === term)) continue;
+        if (start > 0) {
+          containsNotPrefix = true;
+        } else if (found.length > terms.length &&
+            !EDITION_SUFFIX.test(found.slice(terms.length).join(" "))) {
+          prefixUnqualified = true;
+        }
+      }
+    }
+  }
+  if (prefixUnqualified) return "rejectedPrefixUnqualified";
+  if (containsNotPrefix) return "rejectedContainsNotPrefix";
+  return tokenOverlap ? "rejectedTokenOverlapOnly" : "rejectedNoTokenOverlap";
+}
+
 function requireLanguage(binding, source) {
   const facet = binding?.facetId;
   if (typeof facet !== "string" || !facet.trim()) throw new Error("MangaAll missing language");
@@ -331,7 +358,9 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
             throw new Error("MangaAll invalid source lookup response");
           }
           const rejected = { rejectedDetailVerified: 0, rejectedDetailFailed: 0,
-            rejectedDetailUnverified: 0, rejectedAliasPresent: 0 };
+            rejectedDetailUnverified: 0, rejectedAliasPresent: 0, rejectedPrefixUnqualified: 0,
+            rejectedContainsNotPrefix: 0, rejectedTokenOverlapOnly: 0,
+            rejectedNoUsableTitle: 0, rejectedNoTokenOverlap: 0 };
           const items = page.items.filter((candidate) => {
             if (lookupTitleMatches(input.titles, candidate)) return true;
             if (["VERIFIED_WITH_ALIASES", "VERIFIED_NO_ALIASES"].includes(candidate?.detailOutcome)) {
@@ -345,6 +374,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
                 candidate.aliases.some(alias => typeof alias === "string" && alias.trim())) {
               rejected.rejectedAliasPresent++;
             }
+            rejected[lookupTitleRejectionKind(input.titles, candidate)]++;
             return false;
           }).map((candidate) => {
             const id = candidate?.externalWorkId;

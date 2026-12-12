@@ -61,4 +61,28 @@ assert.equal(received.rejectedDetailVerified,1);
 assert.equal(received.rejectedDetailFailed,1);
 assert.equal(received.rejectedDetailUnverified,1);
 assert.equal(received.rejectedAliasPresent,1);
+
+// The rejection partition explains near-misses without relaxing the exact gate.
+const titleAudit=[];
+const titleRows=[
+  {externalWorkId:"webcomics:10",title:"Monster Hunter",detailOutcome:"VERIFIED_NO_ALIASES"},
+  {externalWorkId:"webcomics:11",title:"Monster X Monster",detailOutcome:"VERIFIED_WITH_ALIASES"},
+  {externalWorkId:"webcomics:12",title:"The Monster Hunter",detailOutcome:"DETAIL_FAILED"},
+  {externalWorkId:"webcomics:13",title:"Monster Legends",detailOutcome:"DETAIL_FAILED"},
+  {externalWorkId:"webcomics:14",title:"",aliases:[],detailOutcome:"DETAIL_FAILED"},
+  {externalWorkId:"webcomics:15",title:"The Beast",detailOutcome:"DETAIL_FAILED"},
+];
+const titleRouter=createMangaAllReading({webcomics:{async lookup(){return {items:titleRows,nextCursor:null}}}},
+  ["webcomics"],event=>titleAudit.push(event));
+const titleResult=await titleRouter.lookup({titles:["Monster Hunter"],requestedLanguage:"en"});
+assert.deepEqual(titleResult.items.map(row=>row.externalWorkId),["webcomics:10"]);
+const titleReceived=titleAudit.find(row=>row.outcome==="received");
+assert.equal(titleReceived.received,6);
+assert.equal(titleReceived.matched,1);
+assert.equal(titleReceived.filtered,5);
+assert.equal(titleReceived.rejectedPrefixUnqualified,1);
+assert.equal(titleReceived.rejectedContainsNotPrefix,1);
+assert.equal(titleReceived.rejectedTokenOverlapOnly,1);
+assert.equal(titleReceived.rejectedNoUsableTitle,1);
+assert.equal(titleReceived.rejectedNoTokenOverlap,1);
 console.log("MANGAALL_ROUTER_TELEMETRY=PASS");
