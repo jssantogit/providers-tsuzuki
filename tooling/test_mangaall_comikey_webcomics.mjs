@@ -196,7 +196,20 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   const fallback=await descendingPreview.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1});
   check(sortCalls.join(",")==="asc,desc,desc"&&fallback.items[0].coverageOutcome==="OBSERVED"&&
     fallback.items[0].coverageObservedCount===1,"documented descending preview finds older free chapters");
-  const ascendingCalls=[];\n  const ascendingPreview=createWebcomicsAdapter(async(route,lang,body)=>{\n    if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};\n    if(route==="info")return {book_id:work,name:"Fixture",author:"Author"};\n    if(route==="chapter/list"){\n      ascendingCalls.push(body.sort);\n      return {list:[{chapter_id:chapter,index:1,name:"Old free chapter",is_pay:false}],pagination:{next:true}};\n    }\n    throw Error("unexpected route");\n  });\n  const ascending=(await ascendingPreview.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1})).items[0];\n  check(ascendingCalls.join(",")==="asc"&&ascending.coverageOutcome==="OBSERVED"&&ascending.coverageHasMore===true,\n    "ascending preview stops after the first page with public chapters");\n  const noAuthor=createWebcomicsAdapter(async(route,lang,body)=>{
+  const ascendingCalls=[];
+  const ascendingPreview=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};
+    if(route==="info")return {book_id:work,name:"Fixture",author:"Author"};
+    if(route==="chapter/list"){
+      ascendingCalls.push(body.sort);
+      return {list:[{chapter_id:chapter,index:1,name:"Old free chapter",is_pay:false}],pagination:{next:true}};
+    }
+    throw Error("unexpected route");
+  });
+  const ascending=(await ascendingPreview.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1})).items[0];
+  check(ascendingCalls.join(",")==="asc"&&ascending.coverageOutcome==="OBSERVED"&&ascending.coverageHasMore===true,
+    "ascending preview stops after the first page with public chapters");
+  const noAuthor=createWebcomicsAdapter(async(route,lang,body)=>{
     if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};
     if(route==="info")return {book_id:work,name:"Fixture"};
     if(route==="chapter/list")return {list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}],pagination:{next:false}};

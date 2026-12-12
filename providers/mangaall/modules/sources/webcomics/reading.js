@@ -123,9 +123,9 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
           ["VERIFIED_WITH_ALIASES","VERIFIED_NO_ALIASES"].includes(item.detailOutcome)) {
         previews++;
         try {
-          // The upstream reader uses descending chapter inventory. Scan a
-          // small bounded window because recent chapters can be locked while
-          // older public chapters remain readable.
+          // Prefer the oldest chapters, which are more likely to remain public.
+          // If ascending sort is rejected, fall back to descending. Stop after
+          // the first page containing free rows, within an eight-page budget.
           const {rows,more}=await earlyInventory(work,facet,8,true),preview=rows.slice(0,200);
           const numbers=preview.map(row=>Math.round(row.rawNumber*1000));
           if(preview.length) {
