@@ -45,6 +45,22 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   for(const [bad,re] of [["foreign",/untrusted image/],["wrong",/invalid page/],["duplicate",/invalid page/],["locked",/locked/],["nowlocked",/not available/]]) {
     mode=bad;await rejects(()=>web.pages({binding,providerChapterId}),re);
   }
+  const matchedDetails=[];
+  const normalized=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route==="search")return {list:[
+      {book_id:work,name:"Café: Fixture"},
+      {book_id:paid,name:"Cafe Fixture Special Edition"},
+      {book_id:chapter,name:"Other Fixture"}
+    ],pagination:{next:false}};
+    if(route==="info"){
+      matchedDetails.push(body.book_id);
+      return {book_id:body.book_id,name:"Café: Fixture",author:"Author"};
+    }
+    throw Error("unexpected route");
+  });
+  const normalizedResult=await normalized.lookup({titles:["Another alias","Cafe Fixture"],requestedLanguage:"pt-br"});
+  check(matchedDetails.join(",")===work,"exact normalized aliases enrich only the matching work");
+  check(normalizedResult.items[0].authors?.[0]==="Author"&&!normalizedResult.items[1].authors,"edition variants are not promoted to exact detail evidence");
   const ck=createComikeyCatalogAdapter({
     searchDocument:async({url})=>{check(url.startsWith("https://br.comikey.com/comics/"),"BR catalog");return {items:[{url:"/comics/fixture/430/",title:"Fixture"}],hasNext:false}},
     detailDocument:async()=>({name:"Fixture",link:"/comics/fixture/430/",format:2}),
