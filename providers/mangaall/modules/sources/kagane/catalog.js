@@ -50,11 +50,13 @@ export function createKaganeCatalogTransport(request = makeClient(ORIGIN, [
       }
       const headers = {
         Accept: "application/json",
-        "Content-Type": "application/json",
         Origin: ORIGIN,
         Referer: ORIGIN + "/",
         "User-Agent": "Tsuzuki-MangaAll/0.1",
       };
+      // The upstream integrity endpoint receives a JSON string body; the
+      // Read challenge uses an empty raw body and no Content-Type header.
+      if (path === "/api/integrity") headers["Content-Type"] = "application/json";
       for (const [name, value] of Object.entries(extraHeaders)) {
         if (name !== "x-integrity-token" || typeof value !== "string" ||
             !/^[A-Za-z0-9._~-]{16,4096}$/.test(value)) {
