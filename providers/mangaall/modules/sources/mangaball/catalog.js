@@ -2,7 +2,7 @@ import { safeText, sourceId, chapterNumber, dateMillis, trustedImageUrl } from "
 import { lookupTitleMatches } from "../../router.js";
 
 const SOURCE = "mangaball";
-const ORIGIN = "https://mangaball.com";
+const ORIGIN = "https://mangaball.net";
 const FACETS = new Set(["en","pt-br","pt","es"]);
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_ROWS = 16000;
