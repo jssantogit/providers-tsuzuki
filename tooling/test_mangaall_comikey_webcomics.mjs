@@ -61,6 +61,28 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   const normalizedResult=await normalized.lookup({titles:["Another alias","Cafe Fixture"],requestedLanguage:"pt-br"});
   check(matchedDetails.join(",")===work,"exact normalized aliases enrich only the matching work");
   check(normalizedResult.items[0].authors?.[0]==="Author"&&!normalizedResult.items[1].authors,"edition variants are not promoted to exact detail evidence");
+  let detailMode="missing-conflict";
+  const corroborated=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};
+    if(route==="info"){
+      if(detailMode==="missing-conflict")return {name:"Different work",author:"Writer"};
+      if(detailMode==="wrong-id")return {book_id:paid,name:"Fixture",author:"Writer"};
+      if(detailMode==="long-author")return {book_id:work,name:"Fixture",author:"W".repeat(129)};
+      return {name:"Fíxture!",author:"Writer"};
+    }
+    throw Error("unexpected route");
+  });
+  for(const bad of ["missing-conflict","wrong-id"]){
+    detailMode=bad;
+    const hit=(await corroborated.lookup({titles:["Fixture"],requestedLanguage:"en"})).items[0];
+    check(hit.title==="Fixture"&&hit.detailOutcome==="DETAIL_FAILED"&&!hit.aliases,"conflicting detail cannot manufacture alias");
+  }
+  detailMode="long-author";
+  const overlong=(await corroborated.lookup({titles:["Fixture"],requestedLanguage:"en"})).items[0];
+  check(overlong.authors.length===0,"no truncated author evidence");
+  detailMode="normalized";
+  const corroboratedHit=(await corroborated.lookup({titles:["Fixture"],requestedLanguage:"en"})).items[0];
+  check(corroboratedHit.authors[0]==="Writer","equivalent normalized title can corroborate missing response ID");
   const ck=createComikeyCatalogAdapter({
     searchDocument:async({url})=>{check(url.startsWith("https://br.comikey.com/comics/"),"BR catalog");return {items:[{url:"/comics/fixture/430/",title:"Fixture"}],hasNext:false}},
     detailDocument:async()=>({name:"Fixture",link:"/comics/fixture/430/",format:2}),
