@@ -13,7 +13,7 @@ assert.equal(manifest.permissions.network.origins.includes("https://*.poke-black
 assert.equal(manifest.permissions.network.origins.includes("https://*.red-and-blue.net"),true);
 assert.equal(manifest.permissions.network.localNetwork,false);
 const {default:pkg}=await import(pathToFileURL(path.join(root,"main.js")).href);
-const {default:ball}=await import(pathToFileURL(path.join(root,"modules/sources/mangaball/main.js")).href);
+const {default:ball,createMangaBallDirectAdapter}=await import(pathToFileURL(path.join(root,"modules/sources/mangaball/main.js")).href);
 const reading=ball.reading;
 const languages=["en","pt-br","pt","es"];
 let facet="en",refused=false,foreign=false,wrongWork=false,foreignImage=false,cdnImage=false,large=false;
@@ -94,4 +94,19 @@ refused=true;
 const previous=requests.length;
 await assert.rejects(reading.lookup({titles:["Fixture"],requestedLanguage:"en"}),/HTTP 403/);
 assert.equal(requests.length,previous+1);
-console.log("MANGAALL_CODE14_BALL=PASS|facets=4|details=PASS|coverage=PASS|chapters=PASS|pages=PASS|wrong_work_and_facet=DENIED|pagination=PASS|refusal=NO_RETRY|OFFLINE_ONLY");
+const afterDenied=requests.length;
+await assert.rejects(reading.lookup({titles:["Fixture"],requestedLanguage:"en"}),/HTTP 403/);
+assert.equal(requests.length,afterDenied,"a terminal 403 must suppress later HTTP requests");
+
+let redirectRequests=0;
+const redirected=createMangaBallDirectAdapter(async()=>{
+  redirectRequests++;
+  const error=new Error("MangaAll HTTP 301");
+  error.httpStatus=301;
+  throw error;
+});
+await assert.rejects(redirected.lookup({titles:["Fixture"],requestedLanguage:"en"}),/HTTP 301/);
+const afterRedirect=redirectRequests;
+await assert.rejects(redirected.lookup({titles:["Fixture"],requestedLanguage:"en"}),/HTTP 301/);
+assert.equal(redirectRequests,afterRedirect,"a blocked redirect must not be retried");
+console.log("MANGAALL_CODE14_BALL=PASS|facets=4|details=PASS|coverage=PASS|chapters=PASS|pages=PASS|wrong_work_and_facet=DENIED|pagination=PASS|terminal_301_403=CIRCUIT_OPEN|OFFLINE_ONLY");
