@@ -52,8 +52,8 @@ globalThis.tsuzuki={http:{async request(method,url,headers){
 }}};
 const official=createMangaBallDirectAdapter();
 await official.lookup({titles:["Fixture"],requestedLanguage:"en",diagnosticsVersion:1,editorialEvidenceVersion:1});
-assert.equal(new URL(originCalls[0].url).hostname,"mangaball.com");
-assert.equal(originCalls[0].headers.Origin,"https://mangaball.com");
-assert.ok(originCalls[0].headers.Referer.startsWith("https://mangaball.com/"));
+assert.equal(new URL(originCalls[0].url).hostname,"mangaball.net");
+assert.equal(originCalls[0].headers.Origin,"https://mangaball.net");
+assert.ok(originCalls[0].headers.Referer.startsWith("https://mangaball.net/"));
 delete globalThis.tsuzuki;
 console.log("MANGAALL_MANGABALL_DIRECT=PASS");
