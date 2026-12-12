@@ -55,7 +55,7 @@ const SOURCE_LANGUAGES = Object.freeze({
   atsumaru: new Set(["en"]),
   kagane: new Set(["en", "pt-br", "pt", "es"]),
   onisaga: new Set(["en", "pt-br", "pt", "es"]),
-  webcomics: new Set(["en", "pt-br", "es"]),
+  webcomics: new Set(["en", "pt", "es"]),
 });
 
 // Ranked search hits are hints, never proof of work identity. Token

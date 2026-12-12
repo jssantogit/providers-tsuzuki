@@ -28,7 +28,7 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     throw Error("unexpected route");
   };
   const web=createWebcomicsAdapter(api);
-  for(const lang of ["en","pt-br","es"]) {
+  for(const lang of ["en","pt","es"]) {
     const result=await web.lookup({titles:["Fixture"],requestedLanguage:lang,coverageEvidenceVersion:1});
     check(result.items[0].externalWorkId==="webcomics:"+work,"lookup");
     check(result.items[0].coverageOutcome==="OBSERVED"&&result.items[0].coverageObservedCount===1,"free-only coverage");
@@ -40,8 +40,8 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     check(calls.at(-1).body.index===1&&calls.at(-1).lang===lang,"identity and facet");
     await rejects(()=>web.pages({binding,providerChapterId:"webcomics:"+work+":"+paid}),/not available/);
   }
-  await rejects(()=>web.lookup({titles:["Fixture"],requestedLanguage:"pt"}),/unsupported language/);
-  const binding={externalWorkId:"webcomics:"+work,facetId:"pt-br"},providerChapterId="webcomics:"+work+":"+chapter;
+  await rejects(()=>web.lookup({titles:["Fixture"],requestedLanguage:"pt-br"}),/unsupported language/);
+  const binding={externalWorkId:"webcomics:"+work,facetId:"pt"},providerChapterId="webcomics:"+work+":"+chapter;
   for(const [bad,re] of [["foreign",/untrusted image/],["wrong",/invalid page/],["duplicate",/invalid page/],["locked",/locked/],["nowlocked",/not available/]]) {
     mode=bad;await rejects(()=>web.pages({binding,providerChapterId}),re);
   }
@@ -58,7 +58,7 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     }
     throw Error("unexpected route");
   });
-  const normalizedResult=await normalized.lookup({titles:["Another alias","Cafe Fixture"],requestedLanguage:"pt-br"});
+  const normalizedResult=await normalized.lookup({titles:["Another alias","Cafe Fixture"],requestedLanguage:"pt"});
   check(matchedDetails.join(",")===work,"exact normalized aliases enrich only the matching work");
   check(normalizedResult.items[0].authors?.[0]==="Author"&&!normalizedResult.items[1].authors,"edition variants are not promoted to exact detail evidence");
   let detailMode="missing-conflict";
@@ -124,7 +124,7 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   check(httpCalls.some(c=>c.url.includes("gundam.comikey.net")&&c.headers.Origin==="https://br.comikey.com"),"regional inventory transport");
   globalThis.tsuzuki={http:{request:async(method,url,headers,body)=>{
     const h=JSON.parse(headers),b=JSON.parse(body);
-    check(method==="POST"&&h.lang==="6"&&!h.Token,"public Webcomics PT-BR request");
+    check(method==="POST"&&h.lang==="6"&&!h.Token,"public Webcomics Portuguese request");
     const data=url.endsWith("/chapter/list")?{list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false,update_time:1700000000000}]}:
       {base_url:"https://img.mangaina.com/",images:[{url:"a.webp"}]};
     return JSON.stringify({statusCode:200,body:JSON.stringify({code:1000,data})});

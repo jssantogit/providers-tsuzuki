@@ -7,7 +7,7 @@ import { exactLookupTitleMatches } from "../../router.js";
 const SOURCE = "webcomics";
 const ORIGIN = "https://official-website-api.webcomicsapp.com";
 const SITE = "https://webcomicsapp.com";
-const LANG = Object.freeze({ en: "0", "pt-br": "6", es: "7" });
+const LANG = Object.freeze({ en: "0", pt: "6", es: "7" });
 const ID = /^[0-9a-f]{24}$/;
 const ROUTES = new Set(["search", "info", "chapter/list", "chapter/detail"]);
 const MAX_ROWS = 9999;
