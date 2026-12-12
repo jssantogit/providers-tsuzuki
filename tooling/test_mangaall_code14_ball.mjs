@@ -6,7 +6,7 @@ import fs from "node:fs";
 const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"));
 assert.deepEqual(manifest.version,{name:"0.7.1-dev",code:14});
 assert.equal(manifest.permissions.network.origins.includes("https://mangaball.com"),true);
-assert.equal(manifest.permissions.network.origins.includes("https://mangaball.com"),false);
+assert.equal(manifest.permissions.network.origins.includes("https://mangaball.net"),false);
 assert.equal(manifest.permissions.network.origins.includes("https://kagane.moe"),true);
 assert.equal(manifest.permissions.network.origins.includes("https://kstatic.to"),true);
 assert.equal(manifest.permissions.network.origins.includes("https://*.poke-black-and-white.net"),true);
@@ -23,7 +23,7 @@ const rows=()=>Array.from({length:large?220:1},(_,i)=>({
 }));
 globalThis.tsuzuki={http:{async request(method,raw,headers,body){
   const u=new URL(raw);requests.push({method,u});
-  assert.notEqual(u.hostname,"mangaball.com","No request may use the old origin");
+  assert.notEqual(u.hostname,"mangaball.net","No request may use the old origin");
   if(u.hostname==="mangaball.com") {
     const h=JSON.parse(headers);
     assert.equal(h.Origin,"https://mangaball.com");
@@ -43,7 +43,7 @@ globalThis.tsuzuki={http:{async request(method,raw,headers,body){
     const id=u.searchParams.get("chapter_id");
     data={code:200,data:{chapter:{id,title_id:wrongWork?"B999":"B123",lang:foreign?"fr":facet==="pt"?"pt-pt":facet,
       pages:[foreignImage?"https://evil.example/storage/a.png":cdnImage?
-        "https://img.poke-black-and-white.net/storage/a.png":"https://mangaball.net/storage/a.png"]}}};
+        "https://img.poke-black-and-white.net/storage/a.png":"https://mangaball.com/storage/a.png"]}}};
   }else throw Error("Unexpected endpoint");
   return JSON.stringify({statusCode:200,body:JSON.stringify(data)});
 }}};
