@@ -32,12 +32,17 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
     }}
   };
   try {
-    check(manifest.version.code===13&&["0.7.0-dev","0.7.0"].includes(manifest.version.name),"exact code13 candidate identity");
-    const expectedPublication=manifest.version.name==="0.7.0"?"release":"development";
+    check(manifest.version.code===14&&manifest.version.name==="0.7.1-dev","exact unsigned code14 candidate identity");
+    const expectedPublication="development";
     check(packaged?!Object.hasOwn(manifest,"publication"):manifest.publication===expectedPublication,"source publication policy and runtime manifest are distinct");
     check(manifest.permissions.network.origins.includes("https://official-website-api.webcomicsapp.com"),"API grant");
     check(manifest.permissions.network.origins.includes("https://*.mangaina.com"),"image grant");
     const result=await reading.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1,editorialEvidenceVersion:1});
+    for(const source of ["kagane","comick","comikey"]){
+      check(events.some(e=>e.source===source&&e.stage==="lookup"&&e.outcome==="not_reading_ready"),"explicit absent source evidence: "+source);
+      check(!events.some(e=>e.source===source&&e.outcome==="started"),"no false invocation: "+source);
+      check(!result.items.some(item=>item.externalWorkId.startsWith(source+":")),"no false reading candidate: "+source);
+    }
     const hit=result.items.find(item=>item.externalWorkId==="webcomics:"+work);
     check(hit?.coverageObservedCount===1&&hit.authors?.[0]==="Independent Author","Webcomics survives other-source failures");
     check(events.some(e=>e.source==="webcomics"&&e.stage==="lookup"&&e.outcome==="published"),"lookup telemetry");
