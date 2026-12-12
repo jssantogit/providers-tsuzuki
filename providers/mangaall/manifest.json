@@ -3,8 +3,8 @@
   "id": "app.tsuzuki.mangaall",
   "name": "MangaAll",
   "version": {
-    "name": "0.7.0",
-    "code": 13
+    "name": "0.7.1-dev",
+    "code": 14
   },
   "minHostApi": 2,
   "entrypoint": "main.js",
@@ -41,7 +41,7 @@
         "https://*.mfcdn2.xyz",
         "https://mfcdn3.xyz",
         "https://*.mfcdn3.xyz",
-        "https://mangaball.com",
+        "https://mangaball.net",
         "https://*.poke-black-and-white.net",
         "https://*.red-and-blue.net",
         "https://atsu.moe",
@@ -71,5 +71,5 @@
     "es"
   ],
   "settings": [],
-  "publication": "release"
+  "publication": "development"
 }
