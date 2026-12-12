@@ -7,6 +7,8 @@ const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"
 assert.deepEqual(manifest.version,{name:"0.7.1-dev",code:14});
 assert.equal(manifest.permissions.network.origins.includes("https://mangaball.net"),true);
 assert.equal(manifest.permissions.network.origins.includes("https://mangaball.com"),false);
+assert.equal(manifest.permissions.network.origins.includes("https://kagane.moe"),true);
+assert.equal(manifest.permissions.network.origins.includes("https://kstatic.to"),true);
 assert.equal(manifest.permissions.network.localNetwork,false);
 const {default:pkg}=await import(pathToFileURL(path.join(root,"main.js")).href);
 const {default:ball}=await import(pathToFileURL(path.join(root,"modules/sources/mangaball/main.js")).href);
