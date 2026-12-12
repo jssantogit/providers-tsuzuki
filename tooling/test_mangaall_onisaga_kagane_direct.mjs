@@ -47,7 +47,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
       else if(kaganeMode==="failed")return JSON.stringify({statusCode:503,body:"{}"});
       else value={...(kaganeMode==="wrong-id"?{series_id:"other"}:{}),
         title:kaganeMode==="wrong-title"?"Different Work":"Fixture",
-        slug:kaganeMode==="unsafe-slug"?"../foreign":"fixture-series",
+        slug:kaganeMode==="unsafe-slug"?"../foreign":"fixture",
         translated_language:wrongLanguage?"ja":kaganeLang,
         series_staff:[{role:"author",name:kaganeMode==="long-author"?"W".repeat(129):"Writer"},{role:"artist",name:"Artist"}]};
     }else throw Error("unexpected URL");

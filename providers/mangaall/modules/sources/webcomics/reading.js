@@ -110,8 +110,13 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
           // fabricated list of independent author identities.
           item.authors=author?[author]:[];
           item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
-        } catch {
+        } catch(error) {
+          // Authentication, access refusal and rate limiting are terminal for
+          // this invocation. Do not repeat requests to other works on denial.
+          if([401,403,429].includes(error?.httpStatus))throw error;
           item.detailOutcome="DETAIL_FAILED";
+          if(Number.isInteger(error?.httpStatus)&&error.httpStatus>=100&&error.httpStatus<=599)
+            item.detailHttpStatus=error.httpStatus;
         }
       }
       if(input.coverageEvidenceVersion===1&&item.authors?.length&&previews<1&&
@@ -137,7 +142,10 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
             item.coverageObservedCount=0;
             item.coverageHasMore=false;
           }
-        } catch { item.coverageOutcome="FAILED"; }
+        } catch(error) {
+          if([401,403,429].includes(error?.httpStatus))throw error;
+          item.coverageOutcome="FAILED";
+        }
       }
       items.push(item);
     }

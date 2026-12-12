@@ -83,6 +83,24 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   detailMode="normalized";
   const corroboratedHit=(await corroborated.lookup({titles:["Fixture"],requestedLanguage:"en"})).items[0];
   check(corroboratedHit.authors[0]==="Writer","equivalent normalized title can corroborate missing response ID");
+  for(const status of [401,403,429,503]){
+    let detailCalls=0;
+    const refused=createWebcomicsAdapter(async(route)=>{
+      if(route==="search")return {list:[{book_id:work,name:"Fixture"},{book_id:paid,name:"Fixture"}],pagination:{next:false}};
+      if(route==="info"){
+        detailCalls++;
+        const error=Error("MangaAll HTTP "+status);error.httpStatus=status;throw error;
+      }
+      throw Error("unexpected route");
+    });
+    if(status===503){
+      const result=await refused.lookup({titles:["Fixture"],requestedLanguage:"en"});
+      check(result.items.every(x=>x.detailOutcome==="DETAIL_FAILED"&&x.detailHttpStatus===503),"transient detail status retained");
+    }else{
+      await rejects(()=>refused.lookup({titles:["Fixture"],requestedLanguage:"en"}),new RegExp("HTTP "+status));
+      check(detailCalls===1,"access refusal terminal within lookup");
+    }
+  }
   const ck=createComikeyCatalogAdapter({
     searchDocument:async({url})=>{check(url.startsWith("https://br.comikey.com/comics/"),"BR catalog");return {items:[{url:"/comics/fixture/430/",title:"Fixture"}],hasNext:false}},
     detailDocument:async()=>({name:"Fixture",link:"/comics/fixture/430/",format:2}),
