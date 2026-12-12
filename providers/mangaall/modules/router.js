@@ -64,15 +64,24 @@ const SOURCE_LANGUAGES = Object.freeze({
 // Admit an exact source title/alias or an explicitly named edition of that
 // title. Even qualified variants are manual candidates, not auto bindings.
 const EDITION_SUFFIX = /^(?:(?:hong kong|official|fan|digital) )?(?:colou?r(?:ed)?|full colou?r|perfect edition|omnibus|special edition|deluxe edition|collectors? edition|one shot|oneshot)(?: version| edition)?$/;
-export function lookupTitleMatches(requestedTitles, candidate) {
-  const tokens = (value) => typeof value === "string"
+const lookupTitleTokens = (value) => typeof value === "string"
     ? value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
         .split(/[^\p{L}\p{N}]+/u).filter(Boolean)
     : [];
-  const requested = requestedTitles.map(tokens).filter((terms) => terms.length);
+
+// Detail enrichment may use an exact normalized title, but never a qualified
+// edition suffix. Candidate identity still requires independent evidence.
+export function exactLookupTitleMatches(requestedTitles, title) {
+  const found = lookupTitleTokens(title);
+  return found.length > 0 && requestedTitles.map(lookupTitleTokens).some(terms =>
+    terms.length === found.length && terms.every((term, index) => term === found[index]));
+}
+
+export function lookupTitleMatches(requestedTitles, candidate) {
+  const requested = requestedTitles.map(lookupTitleTokens).filter((terms) => terms.length);
   const names = [candidate?.title, ...(Array.isArray(candidate?.aliases) ? candidate.aliases : [])];
   return requested.some((terms) => names.some((name) => {
-    const found = tokens(name);
+    const found = lookupTitleTokens(name);
     if (found.length < terms.length || !terms.every((term, i) => found[i] === term)) return false;
     return found.length === terms.length ||
       EDITION_SUFFIX.test(found.slice(terms.length).join(" "));
