@@ -96,11 +96,16 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
         details++;
         try {
           const info=await api("info",facet,{book_id:work});
-          if(!safeText(info?.name,160)||(info.book_id!=null&&info.book_id!==work))
+          const detailName=typeof info?.name==="string"?info.name.trim():"";
+          // Missing response identity cannot corroborate a different title.
+          // Do not manufacture an alias or truncate a creator into evidence.
+          if(!detailName||detailName.length>160||(info.book_id!=null&&info.book_id!==work)||
+              (info.book_id==null&&!exactLookupTitleMatches([title],detailName)))
             throw Error("MangaAll invalid API response");
-          item.title=safeText(info.name,160);
+          item.title=detailName;
           item.aliases=title===item.title?[]:[title];
-          const author=safeText(info.author,128);
+          const rawAuthor=typeof info.author==="string"?info.author.trim():"";
+          const author=rawAuthor.length<=128?rawAuthor:"";
           // One unsplit author string is an observational hint, not a
           // fabricated list of independent author identities.
           item.authors=author?[author]:[];
