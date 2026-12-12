@@ -42,9 +42,10 @@ export function createKaganeCatalogTransport(request = makeClient(ORIGIN, [
     const challengePath = path === "/api/integrity" ||
       /^\/api\/v2\/books\/[A-Za-z0-9_-]{1,64}$/.test(path);
     if (challengePath) {
+      const validBody = path === "/api/integrity" ? body === "" : body === null;
       if (method !== "POST" || (path === "/api/integrity" && query.length !== 0) ||
           (path !== "/api/integrity" && (query.length !== 1 || query[0][0] !== "intent" || query[0][1] !== "Read")) ||
-          (body !== null && (typeof body !== "object" || Array.isArray(body)))) {
+          !validBody) {
         throw Error("MangaAll unsupported endpoint");
       }
       const headers = {
@@ -283,7 +284,7 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(),
 
     // Use the site's ordinary integrity-token and chapter-read flow. No token
     // reuse, challenge solving, alternate hosts, or retry after a refusal.
-    const integrity=await api("POST","/api/integrity",[],null);
+    const integrity=await api("POST","/api/integrity",[],"");
     const integrityToken=typeof integrity?.token==="string"?integrity.token:"";
     if(!/^[A-Za-z0-9._~-]{16,4096}$/.test(integrityToken)||
         !Number.isSafeInteger(integrity.exp)||integrity.exp<=0)

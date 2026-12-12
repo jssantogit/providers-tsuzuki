@@ -33,11 +33,11 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
       if(url.includes("/search/series"))value={content:[{series_id:"series",title:"Fixture"}],last:true,total_elements:1,total_pages:1};
       else if(url.includes("/books/index"))value={fields,count:2,groups:[{title:"Group"}],books:[[5,"book",1,"One",1,1,[0],100],[0,"locked",2,"Two",1,2,[],100]]};
       else if(url==="https://kagane.moe/api/integrity") {
-        check(method==="POST"&&input===null,"Kagane ordinary integrity request");
+        check(method==="POST"&&body==='""'&&input==="","Kagane upstream JSON-string integrity request body");
         value={token:"integrity-token-1234567890",exp:1900000000};
       }
       else if(url.includes("/api/v2/books/book?intent=Read")) {
-        check(method==="POST"&&JSON.parse(headers)["x-integrity-token"]==="integrity-token-1234567890",
+        check(method==="POST"&&body===""&&JSON.parse(headers)["x-integrity-token"]==="integrity-token-1234567890",
           "Kagane official Reader authorization header");
         if(kaganeMode==="read-denied")return JSON.stringify({statusCode:403,body:"{}"});
         value={accessToken:"access-token-1234567890",cacheUrl:"https://kstatic.to",

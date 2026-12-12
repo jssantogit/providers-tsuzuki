@@ -178,7 +178,7 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     throw Error("unexpected route");
   });
   const unknown=await previewOnly.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1});
-  check(previewCalls===2&&unknown.items[0].coverageOutcome==="UNKNOWN"&&unknown.items[0].coverageObservedCount===undefined,
+  check(previewCalls===8&&unknown.items[0].coverageOutcome==="UNKNOWN"&&unknown.items[0].coverageObservedCount===undefined,
     "bounded locked preview remains unknown, not complete-empty");
   const sortCalls=[];
   const descendingPreview=createWebcomicsAdapter(async(route,lang,body)=>{
@@ -186,6 +186,7 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     if(route==="info")return {book_id:work,name:"Fixture",author:"Author"};
     if(route==="chapter/list"){
       sortCalls.push(body.sort);
+      if(body.sort==="asc"){const error=Error("MangaAll HTTP 400");error.httpStatus=400;throw error;}
       return body.page===1
         ? {list:[{chapter_id:paid,index:2,name:"Locked",is_pay:true}],pagination:{next:true}}
         : {list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}],pagination:{next:false}};
@@ -193,9 +194,9 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     throw Error("unexpected route");
   });
   const fallback=await descendingPreview.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1});
-  check(sortCalls.join(",")==="desc,desc"&&fallback.items[0].coverageOutcome==="OBSERVED"&&
+  check(sortCalls.join(",")==="asc,desc,desc"&&fallback.items[0].coverageOutcome==="OBSERVED"&&
     fallback.items[0].coverageObservedCount===1,"documented descending preview finds older free chapters");
-  const noAuthor=createWebcomicsAdapter(async(route,lang,body)=>{
+  const ascendingCalls=[];\n  const ascendingPreview=createWebcomicsAdapter(async(route,lang,body)=>{\n    if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};\n    if(route==="info")return {book_id:work,name:"Fixture",author:"Author"};\n    if(route==="chapter/list"){\n      ascendingCalls.push(body.sort);\n      return {list:[{chapter_id:chapter,index:1,name:"Old free chapter",is_pay:false}],pagination:{next:true}};\n    }\n    throw Error("unexpected route");\n  });\n  const ascending=(await ascendingPreview.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1})).items[0];\n  check(ascendingCalls.join(",")==="asc"&&ascending.coverageOutcome==="OBSERVED"&&ascending.coverageHasMore===true,\n    "ascending preview stops after the first page with public chapters");\n  const noAuthor=createWebcomicsAdapter(async(route,lang,body)=>{
     if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};
     if(route==="info")return {book_id:work,name:"Fixture"};
     if(route==="chapter/list")return {list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}],pagination:{next:false}};
