@@ -66,7 +66,7 @@ assert.equal(received.rejectedAliasPresent,1);
 const titleAudit=[];
 const titleRows=[
   {externalWorkId:"webcomics:10",title:"Monster Hunter",detailOutcome:"VERIFIED_NO_ALIASES"},
-  {externalWorkId:"webcomics:11",title:"Monster X Monster",detailOutcome:"VERIFIED_WITH_ALIASES"},
+  {externalWorkId:"webcomics:11",title:"Monster Hunter X",detailOutcome:"VERIFIED_WITH_ALIASES"},
   {externalWorkId:"webcomics:12",title:"The Monster Hunter",detailOutcome:"DETAIL_FAILED"},
   {externalWorkId:"webcomics:13",title:"Monster Legends",detailOutcome:"DETAIL_FAILED"},
   {externalWorkId:"webcomics:14",title:"",aliases:[],detailOutcome:"DETAIL_FAILED"},
