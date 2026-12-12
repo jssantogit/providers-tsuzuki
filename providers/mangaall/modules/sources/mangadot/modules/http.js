@@ -74,7 +74,7 @@ export function facetLang(input) {
   return lang;
 }
 
-// The host will grant additional image CDN origins only after live verification.
+// The package manifest independently grants these narrowly scoped MangaBall storage CDN origins.
 export function trustedImageUrl(raw, origin) {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048 ||
       /[\\\u0000-\u001f]/.test(raw) || /%(?:2e|2f|5c)/i.test(raw)) {

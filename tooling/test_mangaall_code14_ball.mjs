@@ -9,6 +9,8 @@ assert.equal(manifest.permissions.network.origins.includes("https://mangaball.ne
 assert.equal(manifest.permissions.network.origins.includes("https://mangaball.com"),false);
 assert.equal(manifest.permissions.network.origins.includes("https://kagane.moe"),true);
 assert.equal(manifest.permissions.network.origins.includes("https://kstatic.to"),true);
+assert.equal(manifest.permissions.network.origins.includes("https://*.poke-black-and-white.net"),true);
+assert.equal(manifest.permissions.network.origins.includes("https://*.red-and-blue.net"),true);
 assert.equal(manifest.permissions.network.localNetwork,false);
 const {default:pkg}=await import(pathToFileURL(path.join(root,"main.js")).href);
 const {default:ball}=await import(pathToFileURL(path.join(root,"modules/sources/mangaball/main.js")).href);
