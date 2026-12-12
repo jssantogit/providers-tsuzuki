@@ -128,6 +128,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:book"}),/language mismatch/);
     await rejects(()=>kag.chapters({binding:kb}),/language mismatch/);
     await rejects(()=>kag.pages({binding:kb}),/transport unavailable/);
+    wrongLanguage=false;
     const kagReader=createKaganeCatalogAdapter(undefined,{allowPages:true});
     check(kagReader.readingReady===true,"Kagane native Reader adapter enabled");
     const nativePages=await kagReader.pages({binding:kb,providerChapterId:"kagane:series:book"});
