@@ -119,6 +119,7 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(),
       if(!title||seen.has(work))throw Error("MangaAll invalid API response");
       seen.add(work);
       const item={externalWorkId:SOURCE+":"+work,title,aliases:names(Array.isArray(row.alternate_titles)?row.alternate_titles:[]),language:null};
+      let verifiedDetail=null;
       if(details<3 && [title,...item.aliases].some(n=>n.normalize("NFKC").toLowerCase()===input.titles[0].trim().normalize("NFKC").toLowerCase())) {
         details++;
         try {
@@ -136,9 +137,12 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(),
             item.title=detailTitle;
             item.aliases=names([title,...item.aliases,...detailAliases]).filter(x=>x!==item.title);
             const staff=Array.isArray(info.series_staff)?info.series_staff:[];
-            item.authors=names(staff.filter(x=>["author","story","original creator"].includes(safeText(x?.role,128).toLowerCase())).map(x=>x?.name),8,128);
+            const authors=[...new Set(staff.filter(x=>["author","story","original creator"].includes(safeText(x?.role,128).toLowerCase()))
+              .map(x=>typeof x?.name==="string"?x.name.trim():""))];
+            item.authors=authors.length<=8&&authors.every(name=>name.length>0&&name.length<=128)?authors:[];
             item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
             item.language=input.requestedLanguage;
+            verifiedDetail=info;
           }
         } catch(error) {
           item.detailOutcome="DETAIL_FAILED";
@@ -150,7 +154,7 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(),
           item.authors?.length && previews < 1) {
         previews++;
         try {
-          const {items:observed}=await inventory(work,lang,info);
+          const {items:observed}=await inventory(work,input.requestedLanguage,verifiedDetail);
           if(observed.length) {
             item.coverageOutcome="OBSERVED";
             item.coverageObservedCount=Math.min(200,observed.length);

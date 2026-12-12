@@ -29,7 +29,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
       else if(route==="reader/bootstrap")value={manifest:{pages:[{ord:2,url:badPages?"https://foreign.invalid/2":"https://media.onisaga.com/2?e=9999999999"},{ord:1,url:"/1"}]}};
       else throw Error("unexpected OniSaga route");
       value={json:value};
-    }else if(url.startsWith("https://kagane.moe/api/v2/")){
+    }else if(url.startsWith("https://kagane.moe/api/v2/")||url==="https://kagane.moe/api/integrity"){
       if(url.includes("/search/series"))value={content:[{series_id:"series",title:"Fixture"}],last:true,total_elements:1,total_pages:1};
       else if(url.includes("/books/index"))value={fields,count:2,groups:[{title:"Group"}],books:[[5,"book",1,"One",1,1,[0],100],[0,"locked",2,"Two",1,2,[],100]]};
       else if(url==="https://kagane.moe/api/integrity") {
@@ -47,9 +47,9 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
       else if(kaganeMode==="failed")return JSON.stringify({statusCode:503,body:"{}"});
       else value={...(kaganeMode==="wrong-id"?{series_id:"other"}:{}),
         title:kaganeMode==="wrong-title"?"Different Work":"Fixture",
-        slug:kaganeMode==="unsafe-slug"?"../foreign":"fixture",
+        slug:kaganeMode==="unsafe-slug"?"../foreign":"fixture-series",
         translated_language:wrongLanguage?"ja":kaganeLang,
-        series_staff:[{role:"author",name:"Writer"},{role:"artist",name:"Artist"}]};
+        series_staff:[{role:"author",name:kaganeMode==="long-author"?"W".repeat(129):"Writer"},{role:"artist",name:"Artist"}]};
     }else throw Error("unexpected URL");
     return JSON.stringify({statusCode:200,body:JSON.stringify(value)});
   }}};
@@ -108,12 +108,18 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
 
     for(const [facet,upstream] of [["en","en"],["pt-br","pt-BR"],["pt","pt"],["es","es"]]){
       kaganeLang=upstream;
-      const page=await kag.lookup({titles:["Fixture"],requestedLanguage:facet});
+      const beforeDetail=calls.filter(c=>c.url.endsWith("/series/series")).length;
+      const page=await kag.lookup({titles:["Fixture"],requestedLanguage:facet,coverageEvidenceVersion:1});
+      check(page.items[0].coverageOutcome==="OBSERVED"&&page.items[0].coverageObservedCount===1,"Kagane verified inventory coverage");
+      check(calls.filter(c=>c.url.endsWith("/series/series")).length===beforeDetail+1,"Kagane coverage reuses verified detail");
       check(page.items[0].language===facet&&page.items[0].authors.join(",")==="Writer","Kagane exact facet and verified author only");
       check(calls.findLast(c=>c.url.includes("/search/series")).input.content_lang[0]===upstream,"Kagane exact search facet");
       check((await kag.chapters({binding:{...kb,facetId:facet}})).items[0].language===facet,"Kagane exact inventory facet");
     }
-    kaganeLang="pt-BR";kaganeMode="wrong-title";
+    kaganeLang="pt-BR";kaganeMode="long-author";
+    const overlong=await kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
+    check(overlong.items[0].authors.length===0&&overlong.items[0].coverageOutcome===undefined,"Kagane rejects truncated author evidence");
+    kaganeMode="wrong-title";
     const conflict=await kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br"});
     check(conflict.items[0].detailOutcome==="IDENTITY_MISMATCH"&&!conflict.items[0].authors,"unrelated detail cannot establish author");
     kaganeMode="wrong-id";
