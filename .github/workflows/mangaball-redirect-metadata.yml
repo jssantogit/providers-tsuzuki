@@ -24,14 +24,18 @@ jobs:
           import re
           from urllib.parse import urljoin, urlsplit
 
-          host = "mangaball.com"
-          # Two HEAD requests, no title queries, no credentials, no follow.
-          for path in ("/", "/api/v1/title/search-advanced"):
+          # Independently inspect the observed old and new authorities; never follow.
+          for host, path in (
+              ("mangaball.com", "/"),
+              ("mangaball.com", "/api/v1/title/search-advanced"),
+              ("mangaball.net", "/"),
+              ("mangaball.net", "/api/v1/title/search-advanced"),
+          ):
               conn = http.client.HTTPSConnection(host, timeout=12)
               try:
                   conn.request("HEAD", path, headers={"User-Agent": "Tsuzuki-network-diagnostics/1.0"})
                   response = conn.getresponse()
-                  print(f"path={path} status={response.status}", flush=True)
+                  print(f"host={host} path={path} status={response.status}", flush=True)
                   location = response.getheader("Location")
                   if location is None:
                       print("location=absent", flush=True)
@@ -45,7 +49,7 @@ jobs:
                       else:
                           print("redirect_authority=invalid_or_redacted", flush=True)
               except Exception as error:
-                  print(f"path={path} error={type(error).__name__}", flush=True)
+                  print(f"host={host} path={path} error={type(error).__name__}", flush=True)
               finally:
                   conn.close()
           PY
