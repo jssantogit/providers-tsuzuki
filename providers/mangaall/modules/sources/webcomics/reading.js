@@ -2,7 +2,7 @@
 // keiyoushi/extensions-source, src/all/webcomics (Apache-2.0).
 // No copied credentials, local-storage extraction or paid chapter unlocking.
 import { safeText, sourceId, chapterNumber } from "../mangadot/modules/http.js";
-import { exactLookupTitleMatches, lookupTitleMatches } from "../../router.js";
+import { exactLookupTitleMatches } from "../../router.js";
 
 const SOURCE = "webcomics";
 const ORIGIN = "https://official-website-api.webcomicsapp.com";
@@ -92,7 +92,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
       if (!title||seen.has(work)) throw Error("MangaAll invalid API response");
       seen.add(work);
       const item={externalWorkId:SOURCE+":"+work,title,language:null};
-      if(details<3&&lookupTitleMatches(input.titles,{title})) {
+      if(details<3&&exactLookupTitleMatches(input.titles,title)) {
         details++;
         try {
           const info=await api("info",facet,{book_id:work});
@@ -200,7 +200,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     rows.sort((a,b)=>a.rawNumber-b.rawNumber||a.providerChapterId.localeCompare(b.providerChapterId));
     return {rows,more:!complete};
   }
-    async function earlyInventory(work,facet,pageLimit,stopAfterFirstFree=false) {
+  async function earlyInventory(work,facet,pageLimit,stopAfterFirstFree=false) {
     try {
       return await inventory(work,facet,pageLimit,"asc",null,stopAfterFirstFree);
     } catch(error) {
