@@ -2,6 +2,7 @@
 // conventions documented by Amqx/sources, multi.onisaga (Apache-2.0/MIT).
 // No age-gate automation, challenge solving, cookies, or alternate origins.
 import { makeClient, safeText, sourceId, chapterNumber, dateMillis } from "../mangadot/modules/http.js";
+import { exactLookupTitleMatches } from "../../router.js";
 
 const ORIGIN = "https://onisaga.com";
 const CDN = "https://media.onisaga.com";
@@ -109,7 +110,7 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
       if (!title || seen.has(slug)) throw Error("MangaAll invalid API response");
       seen.add(slug);
       const item = { externalWorkId: SOURCE + ":" + slug, title, language: null, url: ORIGIN + "/title/" + slug };
-      if (details < 3 && title.normalize("NFKC").toLowerCase() === q.normalize("NFKC").toLowerCase()) {
+      if (details < 3 && exactLookupTitleMatches(input.titles, title)) {
         details++;
         try {
           const data = await detail(slug);
