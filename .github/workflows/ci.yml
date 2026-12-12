@@ -331,12 +331,13 @@ jobs:
           retention-days: 7
 
   code13-expanded-candidate:
-    name: Code13 expanded real package (unsigned, offline release preflight)
+    name: Historical code13 expanded real package (unsigned, offline release preflight)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ea8e47f8feb3f38e123ad4e472d74f7aecc6e244
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -404,5 +405,75 @@ jobs:
         with:
           name: mangaall-code13-UNSIGNED-RELEASE-PREFLIGHT
           path: ${{ runner.temp }}/code13.tsz
+          if-no-files-found: error
+          retention-days: 7
+
+  code14-mangaball-origin-candidate:
+    name: Code14 exact MangaBall origin migration (unsigned, offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify signed sequence38 and exact permission delta
+        run: |
+          set -euo pipefail
+          git diff --exit-code 50bc6b88c1f331437ef4d7ea353bd253346ac567 -- dist repository providers/mangafire
+          node tooling/verify_index.mjs
+          python3 - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+          old = json.loads(subprocess.check_output(["git", "show", "50bc6b88c1f331437ef4d7ea353bd253346ac567:providers/mangaall/manifest.json"]))
+          old["version"] = {"name": "0.7.1-dev", "code": 14}
+          old["publication"] = "development"
+          old["permissions"]["network"]["origins"] = [
+              "https://mangaball.net" if origin == "https://mangaball.com" else origin
+              for origin in old["permissions"]["network"]["origins"]
+          ]
+          assert json.loads(Path("providers/mangaall/manifest.json").read_text()) == old
+          PY
+          python3 tooling/check_repository.py
+      - name: Build and verify actual candidate, no live requests
+        run: |
+          set -euo pipefail
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code14.tsz"
+          dir="$RUNNER_TEMP/code14-extracted"
+          python3 -m zipfile -e "$RUNNER_TEMP/code14.tsz" "$dir"
+          printf '{"type":"module"}\n' > "$dir/package.json"
+          node tooling/test_mangaall_code14_ball.mjs "$dir"
+          node tooling/test_mangaall_mangaball_direct.mjs "$dir"
+          node tooling/test_mangaall_atsumaru_direct.mjs "$dir"
+          node tooling/test_mangaall_onisaga_kagane_direct.mjs "$dir"
+          node tooling/test_mangaall_comikey_webcomics.mjs "$dir"
+          sha256sum "$RUNNER_TEMP/code14.tsz"
+      - name: Verify no earlier approval can publish code14
+        run: |
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "tooling")
+          from mangaall_publication_gate import check_mangaall_publication
+          for params in ({}, {"code13_approval": "PUBLISH_MANGAALL_CODE13", "code13_sha": "a"*64}):
+              try:
+                  check_mangaall_publication(Path.cwd(), event="workflow_dispatch", **params)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Unreviewed code14 publication was permitted")
+          PY
+      - name: Retain unsigned candidate for review only
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code14-UNSIGNED-OFFLINE
+          path: ${{ runner.temp }}/code14.tsz
           if-no-files-found: error
           retention-days: 7
