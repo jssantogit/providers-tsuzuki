@@ -1,0 +1,51 @@
+name: MangaBall redirect metadata
+
+on:
+  push:
+    branches:
+      - diagnostics/mangaball-redirect-20261212
+    paths:
+      - .github/workflows/mangaball-redirect-metadata.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Inspect only HTTP redirect metadata, no redirects or response body
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import http.client
+          import re
+          from urllib.parse import urljoin, urlsplit
+
+          host = "mangaball.com"
+          # Two HEAD requests, no title queries, no credentials, no follow.
+          for path in ("/", "/api/v1/title/search-advanced"):
+              conn = http.client.HTTPSConnection(host, timeout=12)
+              try:
+                  conn.request("HEAD", path, headers={"User-Agent": "Tsuzuki-network-diagnostics/1.0"})
+                  response = conn.getresponse()
+                  print(f"path={path} status={response.status}", flush=True)
+                  location = response.getheader("Location")
+                  if location is None:
+                      print("location=absent", flush=True)
+                  else:
+                      target = urlsplit(urljoin("https://" + host + path, location))
+                      # Authority only. Never emit URL paths, queries, credentials or fragments.
+                      valid_host = bool(target.hostname and re.fullmatch(r"[a-z0-9.-]{1,253}", target.hostname))
+                      if target.scheme in ("http", "https") and valid_host and not target.username and not target.password:
+                          port = target.port or (443 if target.scheme == "https" else 80)
+                          print(f"redirect_scheme={target.scheme} redirect_host={target.hostname} redirect_port={port}", flush=True)
+                      else:
+                          print("redirect_authority=invalid_or_redacted", flush=True)
+              except Exception as error:
+                  print(f"path={path} error={type(error).__name__}", flush=True)
+              finally:
+                  conn.close()
+          PY
