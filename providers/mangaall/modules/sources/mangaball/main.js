@@ -11,7 +11,7 @@ const routes = Object.freeze([
   ["GET", "/api/v1/chapter-detail"],
 ]);
 
-export function createMangaBallDirectAdapter(request = makeClient("https://mangaball.com", routes.map(([, route]) => route))) {
+export function createMangaBallDirectAdapter(request = makeClient("https://mangaball.net", routes.map(([, route]) => route))) {
   const api = (method, pathname, query = [], body = null) => {
     if (!routes.some(([verb, route]) => verb === method &&
         (typeof route === "string" ? route === pathname : route.test(pathname)))) {
