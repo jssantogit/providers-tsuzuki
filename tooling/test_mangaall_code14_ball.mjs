@@ -5,8 +5,8 @@ const root=process.argv[2];
 import fs from "node:fs";
 const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"));
 assert.deepEqual(manifest.version,{name:"0.7.1-dev",code:14});
-assert.equal(manifest.permissions.network.origins.includes("https://mangaball.com"),true);
-assert.equal(manifest.permissions.network.origins.includes("https://mangaball.net"),false);
+assert.equal(manifest.permissions.network.origins.includes("https://mangaball.net"),true);
+assert.equal(manifest.permissions.network.origins.includes("https://mangaball.com"),false);
 assert.equal(manifest.permissions.network.origins.includes("https://kagane.moe"),true);
 assert.equal(manifest.permissions.network.origins.includes("https://kstatic.to"),true);
 assert.equal(manifest.permissions.network.origins.includes("https://*.poke-black-and-white.net"),true);
@@ -23,15 +23,15 @@ const rows=()=>Array.from({length:large?220:1},(_,i)=>({
 }));
 globalThis.tsuzuki={http:{async request(method,raw,headers,body){
   const u=new URL(raw);requests.push({method,u});
-  assert.notEqual(u.hostname,"mangaball.net","No request may use the old origin");
-  if(u.hostname==="mangaball.com") {
+  assert.notEqual(u.hostname,"mangaball.com","No request may use the redirecting .com origin");
+  if(u.hostname==="mangaball.net") {
     const h=JSON.parse(headers);
-    assert.equal(h.Origin,"https://mangaball.com");
-    assert.ok(h.Referer.startsWith("https://mangaball.com/"));
+    assert.equal(h.Origin,"https://mangaball.net");
+    assert.ok(h.Referer.startsWith("https://mangaball.net/"));
   }
   assert.equal(JSON.parse(headers)["User-Agent"].startsWith("Tsuzuki-MangaAll/"),true);
   // Other real adapters intentionally unavailable here. They must not erase Ball.
-  if(u.hostname!=="mangaball.com") return JSON.stringify({statusCode:403,body:""});
+  if(u.hostname!=="mangaball.net") return JSON.stringify({statusCode:403,body:""});
   if(refused) return JSON.stringify({statusCode:403,body:""});
   let data;
   if(u.pathname==="/api/v1/title/search-advanced") data={code:200,data:[{id:"B123",name:"Fixture"}],pagination:{page:1,total_pages:1}};
@@ -43,7 +43,7 @@ globalThis.tsuzuki={http:{async request(method,raw,headers,body){
     const id=u.searchParams.get("chapter_id");
     data={code:200,data:{chapter:{id,title_id:wrongWork?"B999":"B123",lang:foreign?"fr":facet==="pt"?"pt-pt":facet,
       pages:[foreignImage?"https://evil.example/storage/a.png":cdnImage?
-        "https://img.poke-black-and-white.net/storage/a.png":"https://mangaball.com/storage/a.png"]}}};
+        "https://img.poke-black-and-white.net/storage/a.png":"https://mangaball.net/storage/a.png"]}}};
   }else throw Error("Unexpected endpoint");
   return JSON.stringify({statusCode:200,body:JSON.stringify(data)});
 }}};
@@ -63,8 +63,8 @@ for(const language of languages){
   assert.equal(chapter.rawNumber,1);
   const delivery=await pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId});
   assert.equal(delivery.pages.length,1);
-  assert.equal(new URL(delivery.pages[0].url).hostname,"mangaball.com");
-  assert.equal(delivery.pages[0].headers.Origin,"https://mangaball.com");
+  assert.equal(new URL(delivery.pages[0].url).hostname,"mangaball.net");
+  assert.equal(delivery.pages[0].headers.Origin,"https://mangaball.net");
   cdnImage=true;
   const cdnDelivery=await pkg.reading.pages({binding,providerChapterId:chapter.providerChapterId});
   assert.equal(new URL(cdnDelivery.pages[0].url).hostname,"img.poke-black-and-white.net");
