@@ -145,6 +145,7 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(),
             verifiedDetail=info;
           }
         } catch(error) {
+          if([401,403,429].includes(error?.httpStatus))throw error;
           item.detailOutcome="DETAIL_FAILED";
           if(Number.isInteger(error?.httpStatus)&&error.httpStatus>=100&&error.httpStatus<=599)
             item.detailHttpStatus=error.httpStatus;
@@ -169,7 +170,10 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(),
             item.coverageObservedCount=0;
             item.coverageHasMore=false;
           }
-        } catch { item.coverageOutcome="FAILED"; }
+        } catch(error) {
+          if([401,403,429].includes(error?.httpStatus))throw error;
+          item.coverageOutcome="FAILED";
+        }
       }
       items.push(item);
     }

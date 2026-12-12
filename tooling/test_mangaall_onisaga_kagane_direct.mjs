@@ -10,7 +10,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     try {await action()} catch(e){error=e}
     check(error && pattern.test(error.message),"expected rejection: "+pattern);
   }
-  let calls=[],blocked=false,badPages=false,wrongLanguage=false,previewMore=false,detailFails=false,kaganeLang="pt-BR",kaganeMode="ok";
+  let calls=[],blocked=false,badPages=false,wrongLanguage=false,previewMore=false,detailFails=false,detailStatus=503,kaganeLang="pt-BR",kaganeMode="ok";
   const scopes=["en","pt-BR","pt","es"].map(language=>({language,streamId:"stream-"+language,editionId:"ed",readableUnits:1}));
   const fields=["page_count","book_id","chapter_no","title","volume_no","sort_no","group_ix","released_at"];
   globalThis.tsuzuki={http:{async request(method,url,headers,body){
@@ -22,7 +22,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
       check(method==="POST" && input?.json,"OniSaga RPC envelope");
       const route=url.split("/api/rpc/")[1],q=input.json;
       if(route==="catalog/browse")value={items:[{slug:"fixture",title:"Fixture"}],nextCursor:null};
-      else if(route==="catalog/detail"&&detailFails)return JSON.stringify({statusCode:503,body:"{}"});
+      else if(route==="catalog/detail"&&detailFails)return JSON.stringify({statusCode:detailStatus,body:"{}"});
       else if(route==="catalog/detail")value={slug:q.slug,canonical_title:"Fixture",credits:[{role:"author",name:"Writer"}],reading:{workId:"work",languages:scopes,groups:[]}};
       else if(route==="chapters/index")value={items:[{id:"unit",number:1,selection:{chapterId:"unit",candidates:[{id:"release",isReadable:true},{id:"locked",isReadable:false}]}}],nextCursor:previewMore?"next-page":null};
       else if(route==="chapters/select")value={items:[{chapterId:"unit",candidates:[{id:"release",isReadable:true}]}]};
@@ -45,6 +45,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
             ext:i===4?null:"webp"}))}};
       }
       else if(kaganeMode==="failed")return JSON.stringify({statusCode:503,body:"{}"});
+      else if(kaganeMode==="detail-denied")return JSON.stringify({statusCode:403,body:"{}"});
       else value={...(kaganeMode==="wrong-id"?{series_id:"other"}:{}),
         title:kaganeMode==="wrong-title"?"Different Work":"Fixture",
         slug:kaganeMode==="unsafe-slug"?"../foreign":"fixture",
@@ -78,8 +79,12 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     check(calls.filter(c=>c.url.endsWith("chapters/index")).length===previewBefore+1,"lookup coverage is bounded to one upstream page");
     previewMore=false;detailFails=true;
     const partial=await oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1});
-    check(partial.items[0].detailOutcome==="DETAIL_FAILED"&&partial.items[0].coverageOutcome===undefined,"detail failure retains unverified lookup row");
-    detailFails=false;
+    check(partial.items[0].detailOutcome==="DETAIL_FAILED"&&partial.items[0].detailHttpStatus===503&&partial.items[0].coverageOutcome===undefined,"detail failure retains unverified lookup row and status");
+    detailStatus=403;
+    const deniedBefore=calls.length;
+    await rejects(()=>oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1}),/HTTP 403/);
+    check(calls.length===deniedBefore+2,"detail access refusal stops OniSaga lookup");
+    detailStatus=503;detailFails=false;
     const binding={externalWorkId:"onisaga:fixture",facetId:"pt-br"};
     const count=calls.filter(c=>c.url.endsWith("reader/bootstrap")).length;
     await rejects(()=>oni.pages({binding,providerChapterId:"onisaga:fixture:unit:locked"}),/work mismatch/);
@@ -127,6 +132,10 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     kaganeMode="failed";
     const partialKagane=await kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br"});
     check(partialKagane.items[0].detailOutcome==="DETAIL_FAILED"&&partialKagane.items[0].detailHttpStatus===503,"detail failure preserves search hit and status");
+    kaganeMode="detail-denied";
+    const kaganeDeniedBefore=calls.length;
+    await rejects(()=>kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1}),/HTTP 403/);
+    check(calls.length===kaganeDeniedBefore+2,"detail access refusal stops Kagane lookup");
     kaganeMode="unsafe-slug";
     await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:book"}),/invalid API response/);
     kaganeMode="ok";

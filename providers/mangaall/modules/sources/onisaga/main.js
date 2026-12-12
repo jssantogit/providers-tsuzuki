@@ -140,9 +140,18 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
                 item.coverageObservedCount = 0;
                 item.coverageHasMore = false;
               } else item.coverageOutcome = "UNKNOWN";
-            } catch { item.coverageOutcome = "FAILED"; }
+            } catch (error) {
+              if ([401, 403, 429].includes(error?.httpStatus)) throw error;
+              item.coverageOutcome = "FAILED";
+            }
           }
-        } catch { item.detailOutcome = "DETAIL_FAILED"; }
+        } catch (error) {
+          if ([401, 403, 429].includes(error?.httpStatus)) throw error;
+          item.detailOutcome = "DETAIL_FAILED";
+          if (Number.isInteger(error?.httpStatus) && error.httpStatus >= 100 && error.httpStatus <= 599) {
+            item.detailHttpStatus = error.httpStatus;
+          }
+        }
       }
       items.push(item);
     }
