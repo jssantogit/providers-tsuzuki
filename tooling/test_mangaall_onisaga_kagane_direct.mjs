@@ -32,6 +32,17 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     }else if(url.startsWith("https://kagane.moe/api/v2/")){
       if(url.includes("/search/series"))value={content:[{series_id:"series",title:"Fixture"}],last:true,total_elements:1,total_pages:1};
       else if(url.includes("/books/index"))value={fields,count:2,groups:[{title:"Group"}],books:[[5,"book",1,"One",1,1,[0],100],[0,"locked",2,"Two",1,2,[],100]]};
+      else if(url==="https://kagane.moe/api/integrity") {
+        check(method==="POST"&&input===null,"Kagane ordinary integrity request");
+        value={token:"integrity-token-1234567890",exp:1900000000};
+      }
+      else if(url.includes("/api/v2/books/book?intent=Read")) {
+        check(method==="POST"&&JSON.parse(headers)["x-integrity-token"]==="integrity-token-1234567890",
+          "Kagane official Reader authorization header");
+        if(kaganeMode==="read-denied")return JSON.stringify({statusCode:403,body:"{}"});
+        value={accessToken:"access-token-1234567890",cacheUrl:"https://kstatic.to",
+          manifest:{pages:Array.from({length:5},(_,i)=>({pageNumber:i+1,pageUuid:"page-"+(i+1),ext:"webp"}))}};
+      }
       else if(kaganeMode==="failed")return JSON.stringify({statusCode:503,body:"{}"});
       else value={...(kaganeMode==="wrong-id"?{series_id:"other"}:{}),
         title:kaganeMode==="wrong-title"?"Different Work":"Fixture",
@@ -117,6 +128,19 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:book"}),/language mismatch/);
     await rejects(()=>kag.chapters({binding:kb}),/language mismatch/);
     await rejects(()=>kag.pages({binding:kb}),/transport unavailable/);
+    const kagReader=createKaganeCatalogAdapter(undefined,{allowPages:true});
+    check(kagReader.readingReady===true,"Kagane native Reader adapter enabled");
+    const nativePages=await kagReader.pages({binding:kb,providerChapterId:"kagane:series:book"});
+    check(nativePages.type==="page_list"&&nativePages.pages.length===5,"Kagane authorized page manifest delivered");
+    check(nativePages.pages[0].url==="https://kstatic.to/api/v2/books/page/original/book/page-1.webp?token=access-token-1234567890",
+      "Kagane page URL stays on official CDN");
+    check(nativePages.pages[0].headers.Origin==="https://kagane.moe","Kagane CDN receives official Origin");
+    const readCallsBefore=calls.filter(c=>c.url.includes("/api/v2/books/book?intent=Read")).length;
+    kaganeMode="read-denied";
+    await rejects(()=>kagReader.pages({binding:kb,providerChapterId:"kagane:series:book"}),/HTTP 403/);
+    check(calls.filter(c=>c.url.includes("/api/v2/books/book?intent=Read")).length===readCallsBefore+1,
+      "Kagane access refusal is terminal without retry");
+    kaganeMode="ok";
   }finally{globalThis.tsuzuki=old}
   return checks;
 }

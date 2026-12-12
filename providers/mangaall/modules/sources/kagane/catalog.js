@@ -1,4 +1,5 @@
-// Kagane's ordinary metadata API; no reader challenge or integrity emulation.
+// Kagane's public catalog and official Reader API. Use its ordinary one-shot
+// integrity/access-token flow; no challenge solving, alternate origins or retries.
 // Request/DTO conventions: keiyoushi/extensions-source, all/kagane (Apache-2.0).
 import { makeClient, safeText, sourceId, chapterNumber } from "../mangadot/modules/http.js";
 
@@ -35,11 +36,11 @@ function fingerprint(rows) {
   return (hash >>> 0).toString(16).padStart(8,"0");
 }
 export function createKaganeCatalogTransport(request = makeClient(ORIGIN, [
-  "/api/v2/search/series", /^\\/api\\/v2\\/series\\/[A-Za-z0-9_-]{1,64}(?:\\/books\\/index)?$/,
+  "/api/v2/search/series", /^\/api\/v2\/series\/[A-Za-z0-9_-]{1,64}(?:\/books\/index)?$/,
 ])) {
   return async (method, path, query = [], body = null, referer = ORIGIN + "/", extraHeaders = {}) => {
     const challengePath = path === "/api/integrity" ||
-      /^\\/api\\/v2\\/books\\/[A-Za-z0-9_-]{1,64}$/.test(path);
+      /^\/api\/v2\/books\/[A-Za-z0-9_-]{1,64}$/.test(path);
     if (challengePath) {
       if (method !== "POST" || (path === "/api/integrity" && query.length !== 0) ||
           (path !== "/api/integrity" && (query.length !== 1 || query[0][0] !== "intent" || query[0][1] !== "Read")) ||
@@ -48,6 +49,7 @@ export function createKaganeCatalogTransport(request = makeClient(ORIGIN, [
       }
       const headers = {
         Accept: "application/json",
+        "Content-Type": "application/json",
         Origin: ORIGIN,
         Referer: ORIGIN + "/",
         "User-Agent": "Tsuzuki-MangaAll/0.1",
@@ -288,14 +290,14 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(),
         cacheUrl!=="https://kstatic.to"||!Array.isArray(pages)||
         pages.length!==expectedPages||pages.length>5000)
       throw Error("MangaAll invalid API response");
-    const seen=new Set();
+    const seen=new Set(), seenPageIds=new Set();
     const ordered=pages.map(row=>{
       if(!Number.isSafeInteger(row?.pageNumber)||row.pageNumber<0||
           !/^[A-Za-z0-9_-]{1,64}$/.test(row?.pageUuid||"")||
           !/^(?:jpe?g|png|webp|jxl|avif)$/i.test(row?.ext||""))
         throw Error("MangaAll invalid page metadata");
-      if(seen.has(row.pageNumber))throw Error("MangaAll invalid page metadata");
-      seen.add(row.pageNumber);
+      if(seen.has(row.pageNumber)||seenPageIds.has(row.pageUuid))throw Error("MangaAll invalid page metadata");
+      seen.add(row.pageNumber);seenPageIds.add(row.pageUuid);
       return row;
     }).sort((a,b)=>a.pageNumber-b.pageNumber);
     const start=ordered[0]?.pageNumber;
@@ -305,7 +307,7 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(),
       type:"page_list",
       pages:ordered.map(row=>({
         url:cacheUrl+"/api/v2/books/page/original/"+book+"/"+row.pageUuid+"."+row.ext+"?token="+encodeURIComponent(accessToken),
-        headers:{Referer:ORIGIN+"/"},
+        headers:{Origin:ORIGIN,Referer:ORIGIN+"/"},
       })),
     };
   }

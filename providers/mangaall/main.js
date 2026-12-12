@@ -15,8 +15,9 @@ import mangaBall from "./modules/sources/mangaball/main.js";
 import oniSaga from "./modules/sources/onisaga/main.js";
 import { createWebcomicsAdapter } from "./modules/sources/webcomics/reading.js";
 import { createAtsumaruAdapter } from "./modules/sources/atsumaru/reading.js";
+import { createKaganeCatalogAdapter } from "./modules/sources/kagane/catalog.js";
 
-const sourceIds = ["mangadex", "mangadot", "mangafire", "mangaball", "atsumaru", "onisaga", "webcomics"];
+const sourceIds = ["mangadex", "mangadot", "mangafire", "mangaball", "atsumaru", "onisaga", "webcomics", "kagane"];
 
 const adapters = assertReadingReadyAdapters({
   mangadex: mangaDex.reading,
@@ -26,11 +27,12 @@ const adapters = assertReadingReadyAdapters({
   atsumaru: createAtsumaruAdapter(),
   onisaga: oniSaga.reading,
   webcomics: createWebcomicsAdapter(),
+  kagane: createKaganeCatalogAdapter(undefined, { allowPages: true }),
 }, sourceIds);
 
 // Catalog-only sources have no approved Reader delivery contract. Report them
 // explicitly without treating them as active adapters or inventing requests.
-const catalogOnlySources = Object.freeze(["kagane", "comick", "comikey"]);
+const catalogOnlySources = Object.freeze(["comick", "comikey"]);
 
 export default {
   reading: withRouterTelemetry(observe => {
