@@ -292,13 +292,14 @@ export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(),
       throw Error("MangaAll invalid API response");
     const seen=new Set(), seenPageIds=new Set();
     const ordered=pages.map(row=>{
+      const ext=row?.ext==null?"jxl":row.ext;
       if(!Number.isSafeInteger(row?.pageNumber)||row.pageNumber<0||
           !/^[A-Za-z0-9_-]{1,64}$/.test(row?.pageUuid||"")||
-          !/^(?:jpe?g|png|webp|jxl|avif)$/i.test(row?.ext||""))
+          typeof ext!=="string"||!/^(?:jpe?g|png|webp|jxl|avif)$/i.test(ext))
         throw Error("MangaAll invalid page metadata");
       if(seen.has(row.pageNumber)||seenPageIds.has(row.pageUuid))throw Error("MangaAll invalid page metadata");
       seen.add(row.pageNumber);seenPageIds.add(row.pageUuid);
-      return row;
+      return {...row,ext};
     }).sort((a,b)=>a.pageNumber-b.pageNumber);
     const start=ordered[0]?.pageNumber;
     if((start!==0&&start!==1)||ordered.some((row,index)=>row.pageNumber!==start+index))

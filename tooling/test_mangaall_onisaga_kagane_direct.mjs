@@ -41,7 +41,8 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
           "Kagane official Reader authorization header");
         if(kaganeMode==="read-denied")return JSON.stringify({statusCode:403,body:"{}"});
         value={accessToken:"access-token-1234567890",cacheUrl:"https://kstatic.to",
-          manifest:{pages:Array.from({length:5},(_,i)=>({pageNumber:i+1,pageUuid:"page-"+(i+1),ext:"webp"}))}};
+          manifest:{pages:Array.from({length:5},(_,i)=>({pageNumber:i+1,pageUuid:"page-"+(i+1),
+            ext:i===4?null:"webp"}))}};
       }
       else if(kaganeMode==="failed")return JSON.stringify({statusCode:503,body:"{}"});
       else value={...(kaganeMode==="wrong-id"?{series_id:"other"}:{}),
@@ -136,6 +137,8 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     check(nativePages.pages[0].url==="https://kstatic.to/api/v2/books/page/original/book/page-1.webp?token=access-token-1234567890",
       "Kagane page URL stays on official CDN");
     check(nativePages.pages[0].headers.Origin==="https://kagane.moe","Kagane CDN receives official Origin");
+    check(nativePages.pages[4].url.endsWith("/page-5.jxl?token=access-token-1234567890"),
+      "Kagane uses upstream default JXL page format");
     const readCallsBefore=calls.filter(c=>c.url.includes("/api/v2/books/book?intent=Read")).length;
     kaganeMode="read-denied";
     await rejects(()=>kagReader.pages({binding:kb,providerChapterId:"kagane:series:book"}),/HTTP 403/);
