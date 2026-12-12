@@ -41,4 +41,19 @@ await assert.rejects(adapter.pages({binding,providerChapterId:"mangaball:unknown
 blocked=true;const before=calls.length;
 await assert.rejects(adapter.lookup({titles:["Fixture"],requestedLanguage:"en"}),e=>e.httpStatus===403);
 assert.equal(calls.length,before+1);
+delete globalThis.tsuzuki;
+const originCalls=[];
+globalThis.tsuzuki={http:{async request(method,url,headers){
+  originCalls.push({method,url,headers:JSON.parse(headers)});
+  const data=url.endsWith("/search-advanced")
+    ? {code:200,data:[{id:"work",name:"Fixture"}],pagination:{page:1,total_pages:1}}
+    : {code:200,data:{id:"work",name:"Fixture",author:[{name:"Writer"}]}};
+  return JSON.stringify({statusCode:200,body:JSON.stringify(data)});
+}}};
+const official=createMangaBallDirectAdapter();
+await official.lookup({titles:["Fixture"],requestedLanguage:"en",diagnosticsVersion:1,editorialEvidenceVersion:1});
+assert.equal(new URL(originCalls[0].url).hostname,"mangaball.com");
+assert.equal(originCalls[0].headers.Origin,"https://mangaball.com");
+assert.ok(originCalls[0].headers.Referer.startsWith("https://mangaball.com/"));
+delete globalThis.tsuzuki;
 console.log("MANGAALL_MANGABALL_DIRECT=PASS");
