@@ -28,6 +28,25 @@ const adapters = assertReadingReadyAdapters({
   webcomics: createWebcomicsAdapter(),
 }, sourceIds);
 
+// Catalog-only sources have no approved Reader delivery contract. Report them
+// explicitly without treating them as active adapters or inventing requests.
+const catalogOnlySources = Object.freeze(["kagane", "comick", "comikey"]);
+
 export default {
-  reading: withRouterTelemetry(observe => createMangaAllLookupV2Candidate(adapters, sourceIds, observe)),
+  reading: withRouterTelemetry(observe => {
+    const reading = createMangaAllLookupV2Candidate(adapters, sourceIds, observe);
+    return Object.freeze({
+      ...reading,
+      async lookup(input) {
+        if (input?.cursor == null) {
+          for (const source of catalogOnlySources) {
+            const language = ["en", "pt-br", "pt", "es"].includes(input?.requestedLanguage)
+              ? input.requestedLanguage : null;
+            await observe({stage:"lookup", source, language, outcome:"not_reading_ready"});
+          }
+        }
+        return reading.lookup(input);
+      },
+    });
+  }),
 };
