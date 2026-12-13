@@ -84,6 +84,37 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     "missing ID cannot certify changed title");
   check(localizedCalls.filter(x=>x.route==="info").length===2,"non-exact detail budget");
   check(localizedCalls.filter(x=>x.route==="chapter/list").length===1,"only matching work receives coverage");
+  const samples=[],sampleCalls=[];
+  const sampled=createWebcomicsAdapter(async(route,lang,body)=>{
+    sampleCalls.push({route,lang,body});
+    if(route==="search")return {list:[
+      {book_id:work,name:"Nome localizado",original_name:"Original title",token:"NEVER_CAPTURE"},
+      {book_id:paid,name:"Unrelated",aliases:["Other","https://secret.invalid"]},
+      {book_id:chapter,name:"Third"},
+      {book_id:"e".repeat(24),name:"Fourth"}
+    ],pagination:{next:false}};
+    if(route==="info")return body.book_id===work
+      ? {book_id:work,name:"Localized detail",alternative_names:["Other edition"],description:"PRIVATE_BODY"}
+      : {book_id:paid,name:"Unrelated",title:"authorization: PRIVATE_TOKEN"};
+    throw Error("unexpected route");
+  });
+  const sampleInput={titles:["Original title"],requestedLanguage:"pt",titleSamples:true,
+    diagnosticTitleVariants:["Original title","Nome canônico"],
+    observeTitleSample:async(sample,item)=>samples.push({sample,item})};
+  const sampledResult=await sampled.lookup(sampleInput);
+  check(samples[0].sample.query==="Original title"&&samples[0].sample.variants.length===2,"actual query and variants");
+  const sampledRow=samples.find(x=>x.sample.rank===1).sample;
+  check(sampledRow.searchTitle==="Nome localizado"&&sampledRow.detailTitle==="Localized detail","source and detail names retained");
+  check(sampledRow.searchFields.includes("original_name[string]=Original title")&&
+    sampledRow.detailFields.includes("alternative_names[array]=Other edition"),"title field names and values retained");
+  check(!JSON.stringify(samples).includes("NEVER_CAPTURE")&&!JSON.stringify(samples).includes("PRIVATE_BODY")&&
+    !JSON.stringify(samples).includes("PRIVATE_TOKEN")&&!JSON.stringify(samples).includes("secret.invalid"),
+    "no arbitrary JSON, credentials, descriptions or URLs");
+  check(sampledResult.items[0].aliases.join(",")==="Nome localizado","unknown diagnostic fields are not editorial aliases");
+  const firstCalls=sampleCalls.length;
+  const firstSamples=samples.length;
+  await sampled.lookup({...sampleInput,titleSamples:false});
+  check(samples.length===firstSamples&&sampleCalls.length===firstCalls*2,"opt-in sampling does not add HTTP calls");
   let detailMode="missing-conflict";
   const corroborated=createWebcomicsAdapter(async(route,lang,body)=>{
     if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};
