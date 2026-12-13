@@ -110,4 +110,69 @@ assert.equal(coverageFailed.items[0].detailOutcome,"VERIFIED_NO_ALIASES");
 assert.equal(coverageFailed.items[0].coverageOutcome,"FAILED");
 assert.equal(coverageFailed.items[0].coverageObservedCount,undefined);
 delete globalThis.tsuzuki;
+// Non-HTTP bridge rejection is not an HTTP status or proof of empty coverage.
+for (const message of ["Provider HTTP text response exceeds the size limit", "Provider HTTP request failed", "Provider HTTP broker is closed"]) {
+  const transportCalls=[];
+  const transport=createMangaBallDirectAdapter(async(method,route,query,body)=>{
+    transportCalls.push(route);
+    if(route.endsWith("search-advanced"))return {data:[{id:"work",name:"Fixture"}],pagination:{page:1,total_pages:1}};
+    if(route.endsWith("/work"))return {data:{id:"work",name:"Fixture",author:[{name:"Writer"}]}};
+    throw Error(message);
+  });
+  const partial=await transport.lookup({titles:["Fixture"],requestedLanguage:"en",diagnosticsVersion:2,
+    editorialEvidenceVersion:1,coverageEvidenceVersion:1});
+  assert.deepEqual(partial.items[0].authors,["Writer"]);
+  assert.equal(partial.items[0].detailOutcome,"VERIFIED_NO_ALIASES");
+  assert.equal(partial.items[0].coverageOutcome,"FAILED");
+  assert.equal(partial.items[0].coverageObservedCount,undefined);
+  assert.equal(partial.items[0].coverageHasMore,undefined);
+  assert.equal(transportCalls.length,3);
+}
+for (const badRows of [
+  [{id:"wrong",language:"en",title_id:"foreign",number:1}],
+  [{id:"duplicate",language:"en",number:1},{id:"duplicate",language:"en",number:2}],
+  [{id:"no-language",number:1}],
+]) {
+  const invalid=createMangaBallDirectAdapter(async(method,route)=>{
+    if(route.endsWith("search-advanced"))return {data:[{id:"work",name:"Fixture"}],pagination:{page:1,total_pages:1}};
+    if(route.endsWith("/work"))return {data:{id:"work",name:"Fixture",author:[{name:"Writer"}]}};
+    return {data:badRows};
+  });
+  await assert.rejects(invalid.lookup({titles:["Fixture"],requestedLanguage:"en",
+    editorialEvidenceVersion:1,coverageEvidenceVersion:1}),/work mismatch|invalid chapter identity|invalid chapter language/);
+}
+// Unknown detail transport failure preserves search candidates without inventing
+// a verified author or firing another enrichment request.
+let detailAttempts=0;
+const failedDetail=createMangaBallDirectAdapter(async(method,route)=>{
+  if(route.endsWith("search-advanced"))return {data:[{id:"one",name:"Fixture"},{id:"two",name:"Fixture"}],
+    pagination:{page:1,total_pages:1}};
+  detailAttempts++;
+  throw Error("Provider HTTP request failed");
+});
+const detailPartial=await failedDetail.lookup({titles:["Fixture"],requestedLanguage:"en",diagnosticsVersion:2,
+  editorialEvidenceVersion:1,coverageEvidenceVersion:1});
+assert.equal(detailAttempts,1);
+assert.equal(detailPartial.items.length,2);
+assert.ok(detailPartial.items.every(x=>x.detailOutcome==="DETAIL_FAILED"&&x.authors===undefined));
+// Creator-less verified detail still gets factual coverage, but not invented authors.
+for (const secondHasAuthor of [false,true]) {
+  const inventoryIds=[];
+  const coverage=createMangaBallDirectAdapter(async(method,route,query,body)=>{
+    if(route.endsWith("search-advanced"))return {data:[{id:"one",name:"Fixture"},{id:"two",name:"Fixture"}],
+      pagination:{page:1,total_pages:1}};
+    if(route.endsWith("/one"))return {data:{id:"one",name:"Fixture"}};
+    if(route.endsWith("/two"))return {data:{id:"two",name:"Fixture",author:secondHasAuthor?[{name:"Writer"}]:[]}};
+    inventoryIds.push(body.title_id);
+    return {data:[{id:"chapter",language:"en",title_id:body.title_id,number:1}]};
+  });
+  const observed=await coverage.lookup({titles:["Fixture"],requestedLanguage:"en",diagnosticsVersion:2,
+    editorialEvidenceVersion:1,coverageEvidenceVersion:1});
+  assert.deepEqual(inventoryIds,[secondHasAuthor?"two":"one"]);
+  const selected=observed.items[secondHasAuthor?1:0];
+  assert.equal(selected.coverageOutcome,"OBSERVED");
+  assert.equal(selected.coverageObservedCount,1);
+  assert.deepEqual(selected.authors,secondHasAuthor?["Writer"]:[]);
+  assert.equal(observed.items[secondHasAuthor?0:1].coverageOutcome,undefined);
+}
 console.log("MANGAALL_MANGABALL_DIRECT=PASS");
