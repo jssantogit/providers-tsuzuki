@@ -106,4 +106,18 @@ assert.equal(sampleRecords[1].searchTitle,"Monster Legends");
 sampleEvents.length=0;
 await sampleRouter.lookup({titles:["Monster Hunter"],requestedLanguage:"en"});
 assert.equal(sampleEvents.filter(x=>x.outcome==="title_sample").length,0);
+// Refusal metadata is not a raw route or a new attempt.
+for(const [source,operation,expected] of [
+  ["kagane","SEARCH","SEARCH"],["onisaga","CHAPTER_SELECTION","CHAPTER_SELECTION"],
+  ["kagane","CHAPTER_SELECTION",undefined],["webcomics","SEARCH",undefined],
+  ["onisaga","https://secret.test",undefined],
+]) {
+  const events=[];
+  const failing=createMangaAllReading({[source]:{async lookup(){
+    throw Object.assign(Error("MangaAll HTTP 403"),{httpStatus:403,sourceHttpOperation:operation});
+  }}},[source],event=>events.push(event));
+  const result=await failing.lookup({titles:["Example Work"],requestedLanguage:"en"});
+  assert.equal(result.lookupHttpStatus,403);
+  assert.equal(events.find(e=>e.outcome==="failed").sourceHttpOperation,expected);
+}
 console.log("MANGAALL_ROUTER_TELEMETRY=PASS");
