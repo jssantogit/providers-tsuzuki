@@ -345,7 +345,36 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
         try {
           const adapter = sourceAdapter(adapters, source);
           if (typeof adapter.lookup !== "function") throw new Error("MangaAll lookup unavailable");
-          const page = await adapter.lookup({ ...input, cursor });
+          const request = { ...input, cursor };
+          if (source === "webcomics" && input.titleSamples === true) {
+            request.observeTitleSample = async (sample, candidate) => {
+              // Keep the diagnostic channel separate from the candidate result.
+              // The router, not the source, computes the rejection category.
+              const event = { stage: "lookup", source, language, outcome: "title_sample",
+                sampleKind: sample.kind, samplePage: sample.page };
+              if (sample.kind === "query") {
+                event.queryTitle = sample.query;
+                const variants = [];
+                for (const title of sample.variants) {
+                  if (variants.concat(title).join(" | ").length > 384) break;
+                  variants.push(title);
+                }
+                event.titleVariants = variants.join(" | ") || null;
+                event.variantCount = sample.variants.length;
+              } else if (sample.kind === "candidate") {
+                event.sampleRank = sample.rank;
+                event.searchTitle = sample.searchTitle;
+                event.detailTitle = sample.detailTitle;
+                event.searchTitleFields = sample.searchFields;
+                event.detailTitleFields = sample.detailFields;
+                event.sampleDetailOutcome = sample.detailOutcome;
+                event.titleMatchReason = lookupTitleMatches(input.titles, candidate)
+                  ? "matched" : lookupTitleRejectionKind(input.titles, candidate);
+              } else return;
+              if (JSON.stringify(event).length <= 1000) await emit(event);
+            };
+          }
+          const page = await adapter.lookup(request);
           if (page?.lookupFailureCode) {
             const failure = new Error("MangaAll source lookup failed");
             failure.lookupFailureCode = page.lookupFailureCode;
