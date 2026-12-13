@@ -4,11 +4,19 @@ import {pathToFileURL} from "node:url";
 const root=process.argv[2];
 import fs from "node:fs";
 const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"));
-assert.deepEqual(manifest.version,{name:"0.7.2",code:15});
+const code16=manifest.version.code===16;
+assert.deepEqual(manifest.version,code16
+  ? {name:manifest.publication==="development"?"0.7.3-dev":"0.7.3",code:16}
+  : {name:"0.7.2",code:15});
 assert.equal(manifest.permissions.network.origins.includes("https://mangaball.net"),true);
 assert.equal(manifest.permissions.network.origins.includes("https://mangaball.com"),false);
-assert.equal(manifest.permissions.network.origins.includes("https://kagane.moe"),true);
-assert.equal(manifest.permissions.network.origins.includes("https://kstatic.to"),true);
+assert.equal(manifest.permissions.network.origins.includes("https://kagane.moe"),!code16);
+assert.equal(manifest.permissions.network.origins.includes("https://kstatic.to"),!code16);
+if(code16){
+  assert.ok(["development","release"].includes(manifest.publication));
+  assert.equal(manifest.permissions.network.origins.includes("https://onisaga.com"),false);
+  assert.equal(manifest.permissions.network.origins.includes("https://media.onisaga.com"),false);
+}
 assert.equal(manifest.permissions.network.origins.includes("https://*.poke-black-and-white.net"),true);
 assert.equal(manifest.permissions.network.origins.includes("https://*.red-and-blue.net"),true);
 assert.equal(manifest.permissions.network.localNetwork,false);

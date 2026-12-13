@@ -497,12 +497,13 @@ jobs:
           retention-days: 7
 
   code15-smoke2-candidate:
-    name: Code15 exact unsigned release candidate (offline)
+    name: Historical code15 exact published package (offline)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 1613af194bdf659f76fc2e675c2c86fd26d9327a
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -552,56 +553,95 @@ jobs:
           node tooling/test_mangaall_atsumaru_direct.mjs "$dir"
           node tooling/test_mangaall_onisaga_kagane_direct.mjs "$dir"
           node tooling/test_mangaall_comikey_webcomics.mjs "$dir"
-          sha256sum "$RUNNER_TEMP/code15.tsz"
+          echo "5a30a5001392276280f484ca07547fd99d6d4322f494d6e1792177dec6662e97  $RUNNER_TEMP/code15.tsz" | sha256sum -c
       - name: Expanded provider regression suite
         run: npm run test:mangaall-expansion
       - name: Code15 publication authorization regression
         run: python3 -m unittest discover -s tooling -p 'test_mangaall_code15_publication_gate.py' -v
-      - name: Code16 release authorization regression
-        run: python3 -m unittest discover -s tooling -p 'test_mangaall_code16_publication_gate.py' -v
-      - name: Build code16 unsigned package for Host integration
-        id: code16_candidate
-        run: |
-          python3 - <<'PY'
-          import hashlib
-          import json
-          import os
-          import sys
-          from pathlib import Path
-
-          root = Path.cwd()
-          sys.path.insert(0, str(root / "tooling"))
-          from build_provider import build
-          manifest = json.loads((root / "providers/mangaall/manifest.json").read_text())
-          version = manifest.get("version", {})
-          if manifest.get("id") != "app.tsuzuki.mangaall" or version.get("code") != 16:
-              print("ready=false", file=open(os.environ["GITHUB_OUTPUT"], "a"))
-              print("CODE16_PREFLIGHT=SKIPPED_NOT_CODE16")
-          elif manifest.get("publication") == "development":
-              print("ready=false", file=open(os.environ["GITHUB_OUTPUT"], "a"))
-              print("CODE16_PREFLIGHT=SKIPPED_DEVELOPMENT_MANIFEST")
-          else:
-              if version != {"name": "0.7.3", "code": 16} or manifest.get("publication") != "release":
-                  raise SystemExit("Code16 release preflight requires exact 0.7.3/code16 release manifest")
-              output = root / "dist/providers/app.tsuzuki.mangaall-16.tsz"
-              output.parent.mkdir(parents=True, exist_ok=True)
-              build(root / "providers/mangaall", output)
-              digest = hashlib.sha256(output.read_bytes()).hexdigest()
-              print("ready=true", file=open(os.environ["GITHUB_OUTPUT"], "a"))
-              print(f"CODE16_UNSIGNED_RELEASE_PREFLIGHT_SHA256={digest}")
-          PY
-      - name: Retain code16 unsigned package for Host integration
-        if: steps.code16_candidate.outputs.ready == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: mangaall-code16-UNSIGNED-RELEASE-PREFLIGHT
-          path: dist/providers/app.tsuzuki.mangaall-16.tsz
-          if-no-files-found: error
-          retention-days: 7
       - name: Retain unsigned candidate for review only
         uses: actions/upload-artifact@v4
         with:
           name: mangaall-code15-UNSIGNED-RELEASE-PREFLIGHT
           path: ${{ runner.temp }}/code15.tsz
+          if-no-files-found: error
+          retention-days: 7
+
+  code16-candidate:
+    name: Code16 exact package and publication regression (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify signed baseline and exact candidate scope
+        run: |
+          set -euo pipefail
+          node tooling/verify_index.mjs
+          python3 tooling/check_repository.py
+          python3 - <<'PY'
+          import copy
+          import hashlib
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "tooling")
+          from mangaall_code16_publication_gate import EXPECTED_MANIFEST, PRIOR_SHA
+          baseline = "1613af194bdf659f76fc2e675c2c86fd26d9327a"
+          old = json.loads(subprocess.check_output(["git", "show", baseline + ":dist/index.payload.json"]))
+          current = json.loads(Path("dist/index.payload.json").read_text())
+          manifest = json.loads(Path("providers/mangaall/manifest.json").read_text())
+          expected = copy.deepcopy(EXPECTED_MANIFEST)
+          if manifest.get("publication") == "development":
+              expected["publication"] = "development"
+              expected["version"]["name"] = "0.7.3-dev"
+          assert manifest == expected
+          prior = Path("dist/providers/app.tsuzuki.mangaall-15.tsz")
+          assert hashlib.sha256(prior.read_bytes()).hexdigest() == PRIOR_SHA
+          if current["sequence"] == 40:
+              subprocess.run(["git", "diff", "--exit-code", baseline, "--", "dist", "repository", "providers/mangafire"], check=True)
+          elif current["sequence"] == 41:
+              assert manifest["publication"] == "release"
+              lock = json.loads(Path("review/mangaall-code16/approved-artifact.json").read_text())
+              assert lock["reviewStatus"] == "approved" and lock["versionCode"] == 16
+              target = next(p for p in old["providers"] if p["providerId"] == "app.tsuzuki.mangaall")
+              target.update(versionName="0.7.3", versionCode=16, sha256=lock["artifactSha256"], artifactUrl=target["artifactUrl"].replace("-15.tsz", "-16.tsz"))
+              old["sequence"] = 41
+              assert current == old
+              subprocess.run(["git", "diff", "--exit-code", baseline, "--", "repository/public-key.pem", "providers/mangafire", str(prior)], check=True)
+          else:
+              raise AssertionError("Expected immutable sequence40 or reviewed sequence41")
+          PY
+      - name: Build and run actual package fixtures
+        run: |
+          set -euo pipefail
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code16.tsz"
+          dir="$RUNNER_TEMP/code16-extracted"
+          python3 -m zipfile -e "$RUNNER_TEMP/code16.tsz" "$dir"
+          printf '{"type":"module"}\n' > "$dir/package.json"
+          node tooling/test_mangaall_code14_ball.mjs "$dir"
+          node tooling/test_mangaall_development_entrypoint.mjs "$dir"
+          node tooling/test_mangaall_mangaball_direct.mjs "$dir"
+          node tooling/test_mangaall_atsumaru_direct.mjs "$dir"
+          node tooling/test_mangaall_comikey_webcomics.mjs "$dir"
+          npm run test:mangaall-expansion
+          echo "CODE16_UNSIGNED_PACKAGE_SHA256=$(sha256sum "$RUNNER_TEMP/code16.tsz" | cut -d' ' -f1)"
+      - name: Manifest and release authorization regressions
+        run: |
+          python3 -m unittest discover -s tooling -p 'test_build_provider_manifest.py' -v
+          python3 -m unittest discover -s tooling -p 'test_mangaall_code16_publication_gate.py' -v
+      - name: Retain exact unsigned package for independent Host integration
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code16-UNSIGNED-PREFLIGHT
+          path: ${{ runner.temp }}/code16.tsz
           if-no-files-found: error
           retention-days: 7

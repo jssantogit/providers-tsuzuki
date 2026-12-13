@@ -32,9 +32,14 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
     }}
   };
   try {
-    check(manifest.version.code===15&&manifest.version.name==="0.7.2","exact unsigned code15 candidate identity");
-    const expectedPublication="release";
-    check(packaged?!Object.hasOwn(manifest,"publication"):manifest.publication===expectedPublication,"source publication policy and runtime manifest are distinct");
+    const code16=manifest.version.code===16;
+    if(code16){
+      check(["development","release"].includes(manifest.publication),"explicit code16 publication");
+      check(manifest.version.name===(manifest.publication==="development"?"0.7.3-dev":"0.7.3"),"exact code16 identity");
+    }else{
+      check(manifest.version.code===15&&manifest.version.name==="0.7.2","exact unsigned code15 candidate identity");
+      check(packaged?!Object.hasOwn(manifest,"publication"):manifest.publication==="release","legacy publication contract");
+    }
     check(manifest.permissions.network.origins.includes("https://official-website-api.webcomicsapp.com"),"API grant");
     check(manifest.permissions.network.origins.includes("https://*.mangaina.com"),"image grant");
     const result=await reading.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1,editorialEvidenceVersion:1});
@@ -43,8 +48,16 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
       check(!events.some(e=>e.source===source&&e.outcome==="started"),"no false invocation: "+source);
       check(!result.items.some(item=>item.externalWorkId.startsWith(source+":")),"no false reading candidate: "+source);
     }
-    check(events.some(e=>e.source==="kagane"&&e.stage==="lookup"&&e.outcome==="started"),"Kagane active in code15");
-    check(!events.some(e=>e.source==="kagane"&&e.outcome==="not_reading_ready"),"Kagane is not catalog-only in code15");
+    if(code16){
+      for(const source of ["kagane","onisaga"]){
+        check(!events.some(e=>e.source===source&&e.outcome==="started"),"parked source never invoked: "+source);
+        check(!result.items.some(item=>item.externalWorkId.startsWith(source+":")),"no parked reading candidate: "+source);
+      }
+      check(!requests.some(r=>/kagane\.moe|kstatic\.to|onisaga\.com/.test(r.url)),"no parked origin traffic");
+    }else{
+      check(events.some(e=>e.source==="kagane"&&e.stage==="lookup"&&e.outcome==="started"),"Kagane active in code15");
+      check(!events.some(e=>e.source==="kagane"&&e.outcome==="not_reading_ready"),"Kagane is not catalog-only in code15");
+    }
     const hit=result.items.find(item=>item.externalWorkId==="webcomics:"+work);
     check(hit?.coverageObservedCount===1&&hit.authors?.[0]==="Independent Author","Webcomics survives other-source failures");
     check(events.some(e=>e.source==="webcomics"&&e.stage==="lookup"&&e.outcome==="published"),"lookup telemetry");
@@ -65,9 +78,10 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
 const root=process.argv[2]??"providers/mangaall";
 const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"));
 const actual=(await import(pathToFileURL(path.resolve(root,"main.js")).href)).default;
-// The build tool deliberately strips source-only publication metadata.
+// Legacy archives omit source publication metadata; code16 carries it explicitly.
 const sourceManifest=JSON.parse(fs.readFileSync("providers/mangaall/manifest.json","utf8"));
-assert.equal(sourceManifest.publication, "release");
 assert.deepEqual(sourceManifest.version,manifest.version);
+if(sourceManifest.version.code===16) assert.equal(manifest.publication,sourceManifest.publication);
+else assert.equal(sourceManifest.publication,"release");
 const packaged=path.resolve(root)!==path.resolve("providers/mangaall");
 console.log("MANGAALL_DEVELOPMENT_ENTRYPOINT="+await runEntrypointFixtures(actual.reading,manifest,{packaged}));
