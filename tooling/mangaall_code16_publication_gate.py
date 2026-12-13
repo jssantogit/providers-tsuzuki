@@ -19,7 +19,7 @@ PRIOR_SHA = "5a30a5001392276280f484ca07547fd99d6d4322f494d6e1792177dec6662e97"
 APPROVAL = "PUBLISH_MANGAALL_CODE16"
 REVIEW_FILE = "review/mangaall-code16/approved-artifact.json"
 VERSION = {"name": "0.7.3", "code": 16}
-HEX = re.compile(r"[0-9a-f]{64}\\Z")
+HEX = re.compile(r"[0-9a-f]{64}\Z")
 
 EXPECTED_MANIFEST = {
     "manifestVersion": 1,
