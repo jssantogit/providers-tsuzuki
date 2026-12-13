@@ -139,7 +139,8 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
     ]);
     const nextCursor=exactPagination(data,page,24);
     const seen=new Set(),items=[];
-    let detailsUsed=0,previews=0,detailRestricted=false;
+    let detailsUsed=0,detailRestricted=false;
+    const coverageCandidates=[];
     // Exact source names receive the bounded enrichment budget before unrelated hits.
     const ordered=[...data.data].sort((a,b)=>Number(lookupTitleMatches([title],{title:b?.name,aliases:aliases(b??{})}))-
       Number(lookupTitleMatches([title],{title:a?.name,aliases:aliases(a??{})})));
@@ -186,38 +187,38 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
           item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
         }
         if(input?.editorialEvidenceVersion===1||input?.diagnosticsVersion===2) item.authors=authors(record);
-        if(input?.coverageEvidenceVersion===1&&item.authors?.length&&
-            lookupTitleMatches([title],item)&&previews<1) {
-          previews++;
-          let response;
-          try {
-            response=await requestInventory(id);
-          } catch(error) {
-            // The transport failed before inventory validation. Preserve separately
-            // verified detail evidence, never promote this to observed coverage.
-            const failure=detailTransportFailure(error);
-            detailRestricted=!failure||failure.restricted;
-            item.coverageOutcome="FAILED";
-            items.push(item);
-            continue;
-          }
-          // Parsing remains outside transport recovery: conflicting work IDs,
-          // duplicate identities, malformed languages or rows must still fail closed.
-          const rows=parseInventory(response,id,language);
-          // Coverage range describes the same bounded preview as its count.
-          const numbers=rows.slice(0,200).map(x=>x.rawNumber).filter(x=>x!==null).map(x=>Math.round(x*1000));
-          item.coverageOutcome=rows.length?"OBSERVED":"EMPTY";
-          item.coverageObservedCount=Math.min(rows.length,200);
-          item.coverageHasMore=rows.length>200;
-          if(numbers.length) {
-            item.coverageMinMilli=Math.min(...numbers);
-            item.coverageMaxMilli=Math.max(...numbers);
-          }
+        if(input?.coverageEvidenceVersion===1&&lookupTitleMatches([title],item)) {
+          coverageCandidates.push({item,id});
         }
       } else if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) {
         item.detailOutcome=exact?"BUDGET_EXHAUSTED":"SKIPPED_IRRELEVANT";
       }
       items.push(item);
+    }
+    // Observe coverage independently of creator availability. Prioritize a
+    // verified candidate with creators, but never infer creators from chapters.
+    // At most one preview per lookup; no new request after a terminal/unknown failure.
+    if(!detailRestricted&&coverageCandidates.length) {
+      const {item,id}=coverageCandidates.find(x=>x.item.authors?.length)??coverageCandidates[0];
+      let response;
+      try {
+        response=await requestInventory(id);
+      } catch(error) {
+        // Preserve independently verified title and creators without granting coverage.
+        item.coverageOutcome="FAILED";
+        return {items,nextCursor};
+      }
+      // Validation is outside transport recovery; conflicting IDs and malformed
+      // rows must still fail closed, not masquerade as a usable inventory.
+      const rows=parseInventory(response,id,language);
+      const numbers=rows.slice(0,200).map(x=>x.rawNumber).filter(x=>x!==null).map(x=>Math.round(x*1000));
+      item.coverageOutcome=rows.length?"OBSERVED":"EMPTY";
+      item.coverageObservedCount=Math.min(rows.length,200);
+      item.coverageHasMore=rows.length>200;
+      if(numbers.length) {
+        item.coverageMinMilli=Math.min(...numbers);
+        item.coverageMaxMilli=Math.max(...numbers);
+      }
     }
     return {items,nextCursor};
   }
