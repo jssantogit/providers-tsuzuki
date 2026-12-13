@@ -107,16 +107,20 @@ function titleTokens(value) {
 }
 // Similarity is used ONLY to spend the bounded detail-inspection budget.
 // It never changes the router's exact-title/explicit-edition admission rule.
-function queryOverlap(query,title) {
-  const wanted=[...new Set(titleTokens(query))];
+function queryOverlap(queries,title) {
   const found=new Set(titleTokens(title));
-  const matched=wanted.filter(token=>found.has(token)).length;
-  return {matched,total:wanted.length,coverage:wanted.length?matched/wanted.length:0,
-    precision:found.size?matched/found.size:0};
+  const candidates=(Array.isArray(queries)?queries:[queries]).map(query=>{
+    const wanted=[...new Set(titleTokens(query))];
+    const matched=wanted.filter(token=>found.has(token)).length;
+    return {matched,total:wanted.length,coverage:wanted.length?matched/wanted.length:0,
+      precision:found.size?matched/found.size:0};
+  });
+  return candidates.sort((a,b)=>b.coverage-a.coverage||b.precision-a.precision)[0]??
+    {matched:0,total:0,coverage:0,precision:0};
 }
-function queryRelation(query,title,score) {
-  if(exactLookupTitleMatches([query],title))return "EXACT";
-  if(lookupTitleMatches([query],{title}))return "QUALIFIED";
+function queryRelation(exact,qualified,score) {
+  if(exact)return "EXACT";
+  if(qualified)return "QUALIFIED";
   return score.matched?"TOKEN_OVERLAP":"NO_OVERLAP";
 }
 
@@ -143,7 +147,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     const ordered=data.list.map((row,index)=>{
       const exact=exactLookupTitleMatches(input.titles,row?.name);
       const qualifiedEdition=!exact&&lookupTitleMatches(input.titles,{title:row?.name});
-      const overlap=queryOverlap(word,row?.name);
+      const overlap=queryOverlap(input.titles,row?.name);
       return {row,index,exact,qualifiedEdition,overlap};
     }).sort((a,b)=>Number(b.exact)-Number(a.exact)||
       b.overlap.coverage-a.overlap.coverage||b.overlap.precision-a.overlap.precision||a.index-b.index);
@@ -157,7 +161,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
       let detailSample=null,detailFields=null;
       const exact=entry.exact;
       const qualifiedEdition=entry.qualifiedEdition;
-      const relation=queryRelation(word,title,entry.overlap);
+      const relation=queryRelation(exact,qualifiedEdition,entry.overlap);
       if(details<MAX_DETAIL_ENRICHMENTS&&
           (exact||(!qualifiedEdition&&nonExactDetails<MAX_NON_EXACT_DETAIL_ENRICHMENTS))) {
         details++;
