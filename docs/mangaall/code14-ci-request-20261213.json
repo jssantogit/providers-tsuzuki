@@ -1,5 +1,10 @@
 {
   "candidate": "d1d11dd7bc46434d6350181617e4c6ab6317a745",
   "host_candidate": "04d85979a79459ec9a8c2e3b00babd6c821c1e5f",
-  "scope": "complete provider CI; unsigned code14 offline validation; no publication or device smoke"
+  "scope": "complete provider CI; unsigned code14 offline validation; no publication or device smoke",
+  "retry": {
+    "failed_run": 49095717021,
+    "corrected_revision": "0fe654713e22b14c99ca0e8a4715769b118dd2f3",
+    "scope": "Fix direct MangaBall HTTP fixture URL pathname after code14 Ball and entrypoint passes"
+  }
 }
