@@ -74,6 +74,29 @@ export function createWebcomicsPublicTransport() {
     return result.data;
   };
 }
+// Diagnostic-only, bounded public title metadata. Never copy arbitrary JSON,
+// descriptions, URLs, identifiers, account fields or credentials into logs.
+const TITLE_FIELDS = ["title","original_name","original_title","alternate_name","alternate_names",
+  "alternative_name","alternative_names","alias","aliases","subtitle","name_en","name_pt","name_es"];
+function sampleText(value,max=160) {
+  if(typeof value!=="string"||!value.trim()||value.length>max||
+      /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]|https?:\/\/|(?:cookie|authorization|bearer|token|password|secret|api[_ -]?key)\s*[:=]|[A-Za-z0-9_-]{48,}/iu.test(value)) return null;
+  return value;
+}
+function sampleFields(row) {
+  const fields=[];
+  for(const key of TITLE_FIELDS) {
+    if(!Object.hasOwn(row??{},key))continue;
+    const value=row[key];
+    const shape=Array.isArray(value)?"array":value===null?"null":typeof value;
+    const values=(Array.isArray(value)?value.slice(0,2):[value]).map(v=>sampleText(v,96)).filter(Boolean);
+    const entry=key+"["+shape+"]"+(values.length?"="+values.join(" / "):"");
+    if(fields.concat(entry).join("; ").length>160)break;
+    fields.push(entry);
+  }
+  return fields.join("; ")||null;
+}
+
 export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
   async function lookup(input) {
     const facet=input?.requestedLanguage; language(facet);
@@ -82,11 +105,15 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     const page=input.cursor==null?1:Number(input.cursor);
     if (!Number.isInteger(page)||page<1||page>64||(input.cursor!=null&&String(page)!==input.cursor))
       throw Error("MangaAll invalid cursor");
+    const sampling=input?.titleSamples===true&&typeof input.observeTitleSample==="function";
+    if(sampling)await input.observeTitleSample({kind:"query",query:sampleText(word),page,
+      variants:(Array.isArray(input.diagnosticTitleVariants)?input.diagnosticTitleVariants:[])
+        .slice(0,6).map(v=>sampleText(v)).filter(Boolean)});
     const data=await api("search",facet,{word,page,size:20});
     if (!Array.isArray(data?.list)||data.list.length>20||typeof data.pagination?.next!=="boolean"||
         (data.pagination.next&&!data.list.length)) throw Error("MangaAll invalid API response");
     const seen=new Set(),items=[];
-    let details=0,previews=0,nonExactDetails=0;
+    let details=0,previews=0,nonExactDetails=0,samples=0;
     // Search can return localized names. Enrich a bounded number of non-exact
     // results to discover source-attested names; never treat search rank as identity.
     const ordered=[...data.list].sort((a,b)=>Number(exactLookupTitleMatches(input.titles,b?.name))-
@@ -96,6 +123,8 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
       if (!title||seen.has(work)) throw Error("MangaAll invalid API response");
       seen.add(work);
       const item={externalWorkId:SOURCE+":"+work,title,language:null};
+      const rank=data.list.indexOf(row)+1;
+      let detailSample=null,detailFields=null;
       const exact=exactLookupTitleMatches(input.titles,title);
       const qualifiedEdition=!exact&&lookupTitleMatches(input.titles,item);
       if(details<3&&(exact||(!qualifiedEdition&&nonExactDetails<2))) {
@@ -104,6 +133,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
         try {
           const info=await api("info",facet,{book_id:work});
           const detailName=typeof info?.name==="string"?info.name.trim():"";
+          if(sampling){detailSample=sampleText(info?.name);detailFields=sampleFields(info);}
           // Missing response identity cannot corroborate a different title.
           // Do not manufacture an alias or truncate a creator into evidence.
           if(!detailName||detailName.length>160||(info.book_id!=null&&info.book_id!==work)||
@@ -125,6 +155,12 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
           if(Number.isInteger(error?.httpStatus)&&error.httpStatus>=100&&error.httpStatus<=599)
             item.detailHttpStatus=error.httpStatus;
         }
+      }
+      if(sampling&&samples<3&&(rank<=2||item.detailOutcome)) {
+        samples++;
+        await input.observeTitleSample({kind:"candidate",page,rank,searchTitle:sampleText(row?.name),
+          detailTitle:detailSample,searchFields:sampleFields(row),detailFields,
+          detailOutcome:item.detailOutcome??"NOT_QUERIED"},item);
       }
       if(input.coverageEvidenceVersion===1&&previews<2&&
           lookupTitleMatches(input.titles,item)&&
