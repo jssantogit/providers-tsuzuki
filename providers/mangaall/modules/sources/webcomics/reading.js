@@ -2,11 +2,12 @@
 // keiyoushi/extensions-source, src/all/webcomics (Apache-2.0).
 // No copied credentials, local-storage extraction or paid chapter unlocking.
 import { safeText, sourceId, chapterNumber } from "../mangadot/modules/http.js";
+import { exactLookupTitleMatches } from "../../router.js";
 
 const SOURCE = "webcomics";
 const ORIGIN = "https://official-website-api.webcomicsapp.com";
 const SITE = "https://webcomicsapp.com";
-const LANG = Object.freeze({ en: "0", "pt-br": "6", es: "7" });
+const LANG = Object.freeze({ en: "0", pt: "6", es: "7" });
 const ID = /^[0-9a-f]{24}$/;
 const ROUTES = new Set(["search", "info", "chapter/list", "chapter/detail"]);
 const MAX_ROWS = 9999;
@@ -91,31 +92,41 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
       if (!title||seen.has(work)) throw Error("MangaAll invalid API response");
       seen.add(work);
       const item={externalWorkId:SOURCE+":"+work,title,language:null};
-      if(details<3&&title.normalize("NFKC").toLowerCase()===word.normalize("NFKC").toLowerCase()) {
+      if(details<3&&exactLookupTitleMatches(input.titles,title)) {
         details++;
         try {
           const info=await api("info",facet,{book_id:work});
-          if(!safeText(info?.name,160)||(info.book_id!=null&&info.book_id!==work))
+          const detailName=typeof info?.name==="string"?info.name.trim():"";
+          // Missing response identity cannot corroborate a different title.
+          // Do not manufacture an alias or truncate a creator into evidence.
+          if(!detailName||detailName.length>160||(info.book_id!=null&&info.book_id!==work)||
+              (info.book_id==null&&!exactLookupTitleMatches([title],detailName)))
             throw Error("MangaAll invalid API response");
-          item.title=safeText(info.name,160);
+          item.title=detailName;
           item.aliases=title===item.title?[]:[title];
-          const author=safeText(info.author,128);
+          const rawAuthor=typeof info.author==="string"?info.author.trim():"";
+          const author=rawAuthor.length<=128?rawAuthor:"";
           // One unsplit author string is an observational hint, not a
           // fabricated list of independent author identities.
           item.authors=author?[author]:[];
           item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
-        } catch {
+        } catch(error) {
+          // Authentication, access refusal and rate limiting are terminal for
+          // this invocation. Do not repeat requests to other works on denial.
+          if([401,403,429].includes(error?.httpStatus))throw error;
           item.detailOutcome="DETAIL_FAILED";
+          if(Number.isInteger(error?.httpStatus)&&error.httpStatus>=100&&error.httpStatus<=599)
+            item.detailHttpStatus=error.httpStatus;
         }
       }
-      if(input.coverageEvidenceVersion===1&&item.authors?.length&&previews<1&&
+      if(input.coverageEvidenceVersion===1&&previews<2&&
           ["VERIFIED_WITH_ALIASES","VERIFIED_NO_ALIASES"].includes(item.detailOutcome)) {
         previews++;
         try {
-          // Ask for earliest releases first: a long title can have every recent
-          // chapter locked while chapter 1 is free. Upstream sort support must
-          // be confirmed in the physical smoke; evidence still comes only from rows.
-          const {rows,more}=await earlyInventory(work,facet,1),preview=rows.slice(0,200);
+          // Prefer the oldest chapters, which are more likely to remain public.
+          // If ascending sort is rejected, fall back to descending. Stop after
+          // the first page containing free rows, within an eight-page budget.
+          const {rows,more}=await earlyInventory(work,facet,8,true),preview=rows.slice(0,200);
           const numbers=preview.map(row=>Math.round(row.rawNumber*1000));
           if(preview.length) {
             item.coverageOutcome="OBSERVED";
@@ -131,14 +142,17 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
             item.coverageObservedCount=0;
             item.coverageHasMore=false;
           }
-        } catch { item.coverageOutcome="FAILED"; }
+        } catch(error) {
+          if([401,403,429].includes(error?.httpStatus))throw error;
+          item.coverageOutcome="FAILED";
+        }
       }
       items.push(item);
     }
     if(data.pagination.next&&page===64)throw Error("MangaAll lookup cursor budget exhausted");
     return {items,nextCursor:data.pagination.next?String(page+1):null};
   }
-  async function inventory(work,facet,pageLimit=50,sort="desc",selectedId=null) {
+  async function inventory(work,facet,pageLimit=50,sort="desc",selectedId=null,stopAfterFirstFree=false) {
     language(facet);
     // The Host's HTTP broker caps response bodies at 192 KiB. Request
     // bounded pages rather than a single 9999-row response.
@@ -168,6 +182,11 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
         rawLabel:title,rawNumber:n,title,language:facet,scanlationGroup:null,
         releaseDateMillis:date,sourceIndex:item.index});
       }
+      if(stopAfterFirstFree&&rows.length) {
+        complete=data.pagination?.next===false||
+          (data.pagination?.next==null&&data.list.length<size);
+        break;
+      }
       if(data.pagination?.next===false||(data.pagination?.next==null&&data.list.length<size)){
         complete=true;break;
       }
@@ -181,15 +200,14 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     rows.sort((a,b)=>a.rawNumber-b.rawNumber||a.providerChapterId.localeCompare(b.providerChapterId));
     return {rows,more:!complete};
   }
-  async function earlyInventory(work,facet,pageLimit,selectedId=null) {
+  async function earlyInventory(work,facet,pageLimit,stopAfterFirstFree=false) {
     try {
-      return await inventory(work,facet,pageLimit,"asc",selectedId);
+      return await inventory(work,facet,pageLimit,"asc",null,stopAfterFirstFree);
     } catch(error) {
-      // Some upstream versions may reject ascending sort. Retry only an
-      // explicit invalid-parameter HTTP status using the known descending
-      // request. Access denials, throttling and malformed data stay failures.
+      // Ascending inventory is an optional upstream sort. Fall back only for
+      // explicit invalid-parameter responses; access denials remain terminal.
       if(![400,422].includes(error?.httpStatus))throw error;
-      return inventory(work,facet,pageLimit,"desc",selectedId);
+      return inventory(work,facet,pageLimit,"desc",null,stopAfterFirstFree);
     }
   }
   async function chapters(input) {
@@ -218,7 +236,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     if(typeof input.providerChapterId!=="string"||!input.providerChapterId.startsWith(prefix))
       throw Error("MangaAll chapter source mismatch");
     const chapter=id(input.providerChapterId.slice(prefix.length));
-    const row=(await earlyInventory(work,facet,50,input.providerChapterId)).rows.find(x=>x.providerChapterId===input.providerChapterId);
+    const row=(await inventory(work,facet,50,"desc",input.providerChapterId)).rows.find(x=>x.providerChapterId===input.providerChapterId);
     if(!row)throw Error("Webcomics chapter not available for anonymous reading");
     const data=await api("chapter/detail",facet,{book_id:work,chapter_id:chapter,index:row.sourceIndex});
     if((data?.book_id!=null&&data.book_id!==work)||(data?.chapter_id!=null&&data.chapter_id!==chapter)||

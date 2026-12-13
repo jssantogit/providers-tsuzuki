@@ -2,6 +2,7 @@
 // conventions documented by Amqx/sources, multi.onisaga (Apache-2.0/MIT).
 // No age-gate automation, challenge solving, cookies, or alternate origins.
 import { makeClient, safeText, sourceId, chapterNumber, dateMillis } from "../mangadot/modules/http.js";
+import { exactLookupTitleMatches } from "../../router.js";
 
 const ORIGIN = "https://onisaga.com";
 const CDN = "https://media.onisaga.com";
@@ -58,9 +59,32 @@ export function createOniSagaHttpTransport(request = makeClient(ORIGIN, ROUTES.m
     return envelope.json;
   };
 }
+function responseStatus(error) {
+  const match = /^MangaAll HTTP ([1-5][0-9]{2})$/.exec(error?.message || "");
+  return Number.isInteger(error?.httpStatus) ? error.httpStatus : match ? Number(match[1]) : null;
+}
+
+function terminalHttpError(status) {
+  const error = Error("MangaAll HTTP " + status);
+  error.httpStatus = status;
+  return error;
+}
+
 export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
+  let terminalStatus = null;
+  async function guardedRpc(route, input) {
+    if (terminalStatus !== null) throw terminalHttpError(terminalStatus);
+    try {
+      return await rpc(route, input);
+    } catch (error) {
+      const status = responseStatus(error);
+      if (status === 301 || status === 403) terminalStatus = status;
+      throw error;
+    }
+  }
+
   async function detail(slug) {
-    const data = await rpc("catalog/detail", { slug });
+    const data = await guardedRpc("catalog/detail", { slug });
     if (data?.slug !== slug || !safeText(data.canonical_title, 160) ||
         !Array.isArray(data.reading?.languages)) throw Error("MangaAll invalid API response");
     requireId(data.reading.workId);
@@ -94,7 +118,7 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
     let next = null, result;
     const visited = new Set();
     for (let index = 1; index <= page; index++) {
-      result = await rpc("catalog/browse", { q, languages: [lang], ratings: ["safe", "suggestive"],
+      result = await guardedRpc("catalog/browse", { q, languages: [lang], ratings: ["safe", "suggestive"],
         readable: true, sort: "relevance", limit: 42, ...(next == null ? {} : { cursor: next }) });
       if (!Array.isArray(result?.items) || result.items.length > 42) throw Error("MangaAll invalid API response");
       next = cursor(result.nextCursor);
@@ -109,7 +133,7 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
       if (!title || seen.has(slug)) throw Error("MangaAll invalid API response");
       seen.add(slug);
       const item = { externalWorkId: SOURCE + ":" + slug, title, language: null, url: ORIGIN + "/title/" + slug };
-      if (details < 3 && title.normalize("NFKC").toLowerCase() === q.normalize("NFKC").toLowerCase()) {
+      if (details < 3 && exactLookupTitleMatches(input.titles, title)) {
         details++;
         try {
           const data = await detail(slug);
@@ -139,9 +163,18 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
                 item.coverageObservedCount = 0;
                 item.coverageHasMore = false;
               } else item.coverageOutcome = "UNKNOWN";
-            } catch { item.coverageOutcome = "FAILED"; }
+            } catch (error) {
+              if ([401, 403, 429].includes(error?.httpStatus)) throw error;
+              item.coverageOutcome = "FAILED";
+            }
           }
-        } catch { item.detailOutcome = "DETAIL_FAILED"; }
+        } catch (error) {
+          if ([401, 403, 429].includes(error?.httpStatus)) throw error;
+          item.detailOutcome = "DETAIL_FAILED";
+          if (Number.isInteger(error?.httpStatus) && error.httpStatus >= 100 && error.httpStatus <= 599) {
+            item.detailHttpStatus = error.httpStatus;
+          }
+        }
       }
       items.push(item);
     }
@@ -153,7 +186,7 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
       chapterIds: ids, language: scope.language, preferenceVersion: 0 };
   }
   async function selections(data, scope, ids) {
-    const result = await rpc("chapters/select", selectionInput(data, scope, ids));
+    const result = await guardedRpc("chapters/select", selectionInput(data, scope, ids));
     if (!Array.isArray(result?.items) || result.items.length > ids.length) throw Error("MangaAll invalid API response");
     const map = new Map();
     for (const row of result.items) {
@@ -169,7 +202,7 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
     let next = null, fetchedPages = 0;
     do {
       fetchedPages++;
-      const result = await rpc("chapters/index", { workId: data.reading.workId, streamId: scope.streamId,
+      const result = await guardedRpc("chapters/index", { workId: data.reading.workId, streamId: scope.streamId,
         ...(scope.editionId == null ? {} : { editionId: scope.editionId }),
         lang, order: "desc", limit: 200, ...(next == null ? {} : { cursor: next }) });
       if (!Array.isArray(result?.items) || result.items.length > 200) throw Error("MangaAll invalid API response");
@@ -247,7 +280,7 @@ export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
     if (!scope) throw Error("MangaAll chapter language mismatch");
     const selected = (await selections(data, scope, [unitId])).get(unitId);
     if (!selected?.candidates.some(r => r.id === releaseId && r.isReadable === true)) throw Error("MangaAll chapter work mismatch");
-    const record = await rpc("reader/bootstrap", { releaseId });
+    const record = await guardedRpc("reader/bootstrap", { releaseId });
     const raw = record?.manifest?.pages;
     if (!Array.isArray(raw) || !raw.length || raw.length > 5000) throw Error("MangaAll invalid page metadata");
     const seen = new Set(), orders = new Set();

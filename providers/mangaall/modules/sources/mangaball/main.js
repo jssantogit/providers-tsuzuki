@@ -11,13 +11,35 @@ const routes = Object.freeze([
   ["GET", "/api/v1/chapter-detail"],
 ]);
 
-export function createMangaBallDirectAdapter(request = makeClient("https://mangaball.com", routes.map(([, route]) => route))) {
+function responseStatus(error) {
+  const match = /^MangaAll HTTP ([1-5][0-9]{2})$/.exec(error?.message || "");
+  return Number.isInteger(error?.httpStatus) ? error.httpStatus : match ? Number(match[1]) : null;
+}
+
+function terminalHttpError(status) {
+  const error = Error("MangaAll HTTP " + status);
+  error.httpStatus = status;
+  return error;
+}
+
+export function createMangaBallDirectAdapter(request = makeClient("https://mangaball.net", routes.map(([, route]) => route))) {
+  let terminalStatus = null;
+  const guardedRequest = async (...args) => {
+    if (terminalStatus !== null) throw terminalHttpError(terminalStatus);
+    try {
+      return await request(...args);
+    } catch (error) {
+      const status = responseStatus(error);
+      if (status === 301 || status === 403) terminalStatus = status;
+      throw error;
+    }
+  };
   const api = (method, pathname, query = [], body = null) => {
     if (!routes.some(([verb, route]) => verb === method &&
         (typeof route === "string" ? route === pathname : route.test(pathname)))) {
       throw Error("MangaAll unsupported endpoint");
     }
-    return request(method, pathname, query, body);
+    return guardedRequest(method, pathname, query, body);
   };
   return createMangaBallAdapter(api, { allowPages: true });
 }

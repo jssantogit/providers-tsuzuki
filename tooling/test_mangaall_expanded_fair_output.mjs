@@ -46,4 +46,22 @@ assert(audit.sourceStatuses.some(status=>status.observationsTruncated));
 assert.equal(audit.lookupComplete,false);
 assert(Buffer.byteLength(JSON.stringify(audit),"utf8")<=48*1024);
 
+const detailEvents=[];
+const metadata=createMangaAllReading({webcomics:{async lookup(){
+  return {items:[
+    {externalWorkId:"webcomics:1",title:"Fixture",authors:["Writer"],detailOutcome:"VERIFIED_NO_ALIASES"},
+    {externalWorkId:"webcomics:2",title:"Local title",aliases:["Fixture"],detailOutcome:"DETAIL_FAILED"},
+    {externalWorkId:"webcomics:3",title:"Fixture Special Edition"},
+    {externalWorkId:"webcomics:4",title:"Different work"},
+  ],nextCursor:null};
+}}},["webcomics"],event=>detailEvents.push(event));
+const metadataResult=await metadata.lookup(input);
+assert.equal(metadataResult.items.length,3);
+const row=detailEvents.find(x=>x.outcome==="received");
+assert.deepEqual(
+  [row.received,row.matched,row.filtered,row.primaryExact,row.aliasExact,row.qualifiedMatch,
+   row.detailVerified,row.detailFailed,row.detailUnverified,row.authorPresent],
+  [4,3,1,1,1,1,1,1,1,1]
+);
+assert(!JSON.stringify(row).includes("Writer")&&!JSON.stringify(row).includes("Fixture"));
 console.log("MANGAALL_EXPANDED_FAIR_OUTPUT=PASS");

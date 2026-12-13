@@ -2,7 +2,7 @@ import { safeText, sourceId, chapterNumber, dateMillis, trustedImageUrl } from "
 import { lookupTitleMatches } from "../../router.js";
 
 const SOURCE = "mangaball";
-const ORIGIN = "https://mangaball.com";
+const ORIGIN = "https://mangaball.net";
 const FACETS = new Set(["en","pt-br","pt","es"]);
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_ROWS = 16000;
@@ -252,7 +252,7 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
       const url=trustedImageUrl(raw,ORIGIN);
       if(seen.has(url)) throw Error("MangaAll duplicate page");
       seen.add(url);
-      return {url,headers:{Referer:ORIGIN+"/"}};
+      return {url,headers:{Origin:ORIGIN,Referer:ORIGIN+"/"}};
     });
     if(bytes(JSON.stringify(result))>MAX_PAGE_BYTES) throw Error("MangaAll invalid response size");
     return {type:"page_list",pages:result};

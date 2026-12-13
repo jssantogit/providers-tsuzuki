@@ -74,7 +74,7 @@ export function facetLang(input) {
   return lang;
 }
 
-// The host will grant additional image CDN origins only after live verification.
+// The package manifest independently grants these narrowly scoped MangaBall storage CDN origins.
 export function trustedImageUrl(raw, origin) {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048 ||
       /[\\\u0000-\u001f]/.test(raw) || /%(?:2e|2f|5c)/i.test(raw)) {
@@ -84,7 +84,8 @@ export function trustedImageUrl(raw, origin) {
   const match = /^https:\/\/([a-z0-9.-]+)(\/[^?#\s]*)?(\?[^#\s]*)?$/i.exec(absolute);
   const host = match?.[1]?.toLowerCase();
   const sourceHost = origin.slice("https://".length).toLowerCase();
-  const isMangaBallCdn = sourceHost === "mangaball.com" &&
+  const isMangaBallOrigin = sourceHost === "mangaball.com" || sourceHost === "mangaball.net";
+  const isMangaBallCdn = isMangaBallOrigin &&
     /^(?:[a-z0-9-]+\.)+(?:poke-black-and-white\.net|red-and-blue\.net)$/.test(host || "");
   const pathname = match?.[2] || "/";
   const validSegments = pathname.split("/").every(segment => segment !== "." && segment !== "..");

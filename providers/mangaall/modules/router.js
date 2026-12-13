@@ -55,7 +55,7 @@ const SOURCE_LANGUAGES = Object.freeze({
   atsumaru: new Set(["en"]),
   kagane: new Set(["en", "pt-br", "pt", "es"]),
   onisaga: new Set(["en", "pt-br", "pt", "es"]),
-  webcomics: new Set(["en", "pt-br", "es"]),
+  webcomics: new Set(["en", "pt", "es"]),
 });
 
 // Ranked search hits are hints, never proof of work identity. Token
@@ -64,19 +64,55 @@ const SOURCE_LANGUAGES = Object.freeze({
 // Admit an exact source title/alias or an explicitly named edition of that
 // title. Even qualified variants are manual candidates, not auto bindings.
 const EDITION_SUFFIX = /^(?:(?:hong kong|official|fan|digital) )?(?:colou?r(?:ed)?|full colou?r|perfect edition|omnibus|special edition|deluxe edition|collectors? edition|one shot|oneshot)(?: version| edition)?$/;
-export function lookupTitleMatches(requestedTitles, candidate) {
-  const tokens = (value) => typeof value === "string"
+const lookupTitleTokens = (value) => typeof value === "string"
     ? value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
         .split(/[^\p{L}\p{N}]+/u).filter(Boolean)
     : [];
-  const requested = requestedTitles.map(tokens).filter((terms) => terms.length);
+
+// Detail enrichment may use an exact normalized title, but never a qualified
+// edition suffix. Candidate identity still requires independent evidence.
+export function exactLookupTitleMatches(requestedTitles, title) {
+  const found = lookupTitleTokens(title);
+  return found.length > 0 && requestedTitles.map(lookupTitleTokens).some(terms =>
+    terms.length === found.length && terms.every((term, index) => term === found[index]));
+}
+
+export function lookupTitleMatches(requestedTitles, candidate) {
+  const requested = requestedTitles.map(lookupTitleTokens).filter((terms) => terms.length);
   const names = [candidate?.title, ...(Array.isArray(candidate?.aliases) ? candidate.aliases : [])];
   return requested.some((terms) => names.some((name) => {
-    const found = tokens(name);
+    const found = lookupTitleTokens(name);
     if (found.length < terms.length || !terms.every((term, i) => found[i] === term)) return false;
     return found.length === terms.length ||
       EDITION_SUFFIX.test(found.slice(terms.length).join(" "));
   }));
+}
+
+// Content-free rejection reason. This mirrors the exact admission predicate;
+// it does not broaden matching or expose raw titles in diagnostics.
+function lookupTitleRejectionKind(requestedTitles, candidate) {
+  const requested = requestedTitles.map(lookupTitleTokens).filter(terms => terms.length);
+  const names = [candidate?.title, ...(Array.isArray(candidate?.aliases) ? candidate.aliases : [])]
+    .map(lookupTitleTokens).filter(tokens => tokens.length);
+  if (!names.length) return "rejectedNoUsableTitle";
+  let prefixUnqualified = false, containsNotPrefix = false, tokenOverlap = false;
+  for (const terms of requested) {
+    for (const found of names) {
+      if (terms.some(term => found.includes(term))) tokenOverlap = true;
+      for (let start = 0; start <= found.length - terms.length; start++) {
+        if (!terms.every((term, index) => found[start + index] === term)) continue;
+        if (start > 0) {
+          containsNotPrefix = true;
+        } else if (found.length > terms.length &&
+            !EDITION_SUFFIX.test(found.slice(terms.length).join(" "))) {
+          prefixUnqualified = true;
+        }
+      }
+    }
+  }
+  if (prefixUnqualified) return "rejectedPrefixUnqualified";
+  if (containsNotPrefix) return "rejectedContainsNotPrefix";
+  return tokenOverlap ? "rejectedTokenOverlapOnly" : "rejectedNoTokenOverlap";
 }
 
 function requireLanguage(binding, source) {
@@ -321,7 +357,26 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
                 page.nextCursor.length === 0 || page.nextCursor.length > MAX_SOURCE_CURSOR_LENGTH))) {
             throw new Error("MangaAll invalid source lookup response");
           }
-          const items = page.items.filter((candidate) => lookupTitleMatches(input.titles, candidate)).map((candidate) => {
+          const rejected = { rejectedDetailVerified: 0, rejectedDetailFailed: 0,
+            rejectedDetailUnverified: 0, rejectedAliasPresent: 0, rejectedPrefixUnqualified: 0,
+            rejectedContainsNotPrefix: 0, rejectedTokenOverlapOnly: 0,
+            rejectedNoUsableTitle: 0, rejectedNoTokenOverlap: 0 };
+          const items = page.items.filter((candidate) => {
+            if (lookupTitleMatches(input.titles, candidate)) return true;
+            if (["VERIFIED_WITH_ALIASES", "VERIFIED_NO_ALIASES"].includes(candidate?.detailOutcome)) {
+              rejected.rejectedDetailVerified++;
+            } else if (candidate?.detailOutcome === "DETAIL_FAILED") {
+              rejected.rejectedDetailFailed++;
+            } else {
+              rejected.rejectedDetailUnverified++;
+            }
+            if (Array.isArray(candidate?.aliases) &&
+                candidate.aliases.some(alias => typeof alias === "string" && alias.trim())) {
+              rejected.rejectedAliasPresent++;
+            }
+            rejected[lookupTitleRejectionKind(input.titles, candidate)]++;
+            return false;
+          }).map((candidate) => {
             const id = candidate?.externalWorkId;
             if (typeof id !== "string" || !id.length) {
               throw new Error("MangaAll invalid source candidate");
@@ -336,9 +391,22 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
             return candidate;
           });
           if (offset > items.length) throw new Error("MangaAll source page changed during continuation");
+          // Count-only diagnosis. These categories describe the existing filter;
+          // they neither admit additional matches nor establish editorial identity.
+          const counts = { primaryExact: 0, aliasExact: 0, qualifiedMatch: 0,
+            detailVerified: 0, detailFailed: 0, detailUnverified: 0, authorPresent: 0 };
+          for (const item of items) {
+            if (exactLookupTitleMatches(input.titles, item.title)) counts.primaryExact++;
+            else if (Array.isArray(item.aliases) && item.aliases.some(alias => exactLookupTitleMatches(input.titles, alias))) counts.aliasExact++;
+            else counts.qualifiedMatch++;
+            if (["VERIFIED_WITH_ALIASES", "VERIFIED_NO_ALIASES"].includes(item.detailOutcome)) counts.detailVerified++;
+            else if (item.detailOutcome === "DETAIL_FAILED") counts.detailFailed++;
+            else counts.detailUnverified++;
+            if (Array.isArray(item.authors) && item.authors.some(author => typeof author === "string" && author.trim())) counts.authorPresent++;
+          }
           await emit({ stage: "lookup", source, language, outcome: "received", received: page.items.length,
             matched: items.length, filtered: page.items.length - items.length, terminal: page.nextCursor == null,
-            elapsedMs: Math.max(0, Date.now() - started) });
+            ...counts, ...rejected, elapsedMs: Math.max(0, Date.now() - started) });
           return { source, items, nextCursor: page.nextCursor ?? null, cursor, offset };
         } catch (error) {
           const failure = classifyLookupFailure(error);

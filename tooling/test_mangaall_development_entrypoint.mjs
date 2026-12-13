@@ -15,7 +15,7 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
       if(!url.startsWith("https://official-website-api.webcomicsapp.com/api/web/v4/book/"))
         return JSON.stringify({statusCode:403,body:""});
       const h=JSON.parse(headers),b=JSON.parse(body);
-      check(method==="POST"&&h.lang==="6"&&!h.Token,"public PT-BR lane");
+      check(method==="POST"&&h.lang==="6"&&!h.Token,"public Portuguese lane");
       const route=url.split("/book/")[1];
       let data;
       if(route==="search")data={list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};
@@ -32,23 +32,30 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
     }}
   };
   try {
-    check(manifest.version.code===13&&["0.7.0-dev","0.7.0"].includes(manifest.version.name),"exact code13 candidate identity");
-    const expectedPublication=manifest.version.name==="0.7.0"?"release":"development";
+    check(manifest.version.code===14&&manifest.version.name==="0.7.1","exact unsigned code14 candidate identity");
+    const expectedPublication="release";
     check(packaged?!Object.hasOwn(manifest,"publication"):manifest.publication===expectedPublication,"source publication policy and runtime manifest are distinct");
     check(manifest.permissions.network.origins.includes("https://official-website-api.webcomicsapp.com"),"API grant");
     check(manifest.permissions.network.origins.includes("https://*.mangaina.com"),"image grant");
-    const result=await reading.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1,editorialEvidenceVersion:1});
+    const result=await reading.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1,editorialEvidenceVersion:1});
+    for(const source of ["comick","comikey"]){
+      check(events.some(e=>e.source===source&&e.stage==="lookup"&&e.outcome==="not_reading_ready"),"explicit absent source evidence: "+source);
+      check(!events.some(e=>e.source===source&&e.outcome==="started"),"no false invocation: "+source);
+      check(!result.items.some(item=>item.externalWorkId.startsWith(source+":")),"no false reading candidate: "+source);
+    }
+    check(events.some(e=>e.source==="kagane"&&e.stage==="lookup"&&e.outcome==="started"),"Kagane active in code14");
+    check(!events.some(e=>e.source==="kagane"&&e.outcome==="not_reading_ready"),"Kagane is not catalog-only in code14");
     const hit=result.items.find(item=>item.externalWorkId==="webcomics:"+work);
     check(hit?.coverageObservedCount===1&&hit.authors?.[0]==="Independent Author","Webcomics survives other-source failures");
     check(events.some(e=>e.source==="webcomics"&&e.stage==="lookup"&&e.outcome==="published"),"lookup telemetry");
-    const binding={providerId:"app.tsuzuki.mangaall",externalWorkId:hit.externalWorkId,facetId:"pt-br"};
+    const binding={providerId:"app.tsuzuki.mangaall",externalWorkId:hit.externalWorkId,facetId:"pt"};
     const inventory=await reading.chapters({binding});
     check(inventory.items.length===1&&inventory.nextCursor===null,"free terminal inventory");
     const delivery=await reading.pages({binding,providerChapterId:inventory.items[0].providerChapterId});
     check(delivery.type==="page_list"&&delivery.pages.length===2,"native page delivery envelope");
     check(events.some(e=>e.source==="webcomics"&&e.stage==="pages"&&e.published===2),"page telemetry");
     await assert.rejects(()=>reading.pages({binding,providerChapterId:"webcomics:"+work+":"+paid}),/not available/);checks++;
-    await assert.rejects(()=>reading.chapters({binding:{...binding,facetId:"pt"}}),/unsupported language/);checks++;
+    await assert.rejects(()=>reading.chapters({binding:{...binding,facetId:"pt-br"}}),/unsupported language/);checks++;
     await assert.rejects(()=>reading.chapters({binding:{...binding,externalWorkId:"comikey:br:430:fixture"}}),/unknown source/);checks++;
     check(requests.filter(r=>r.url.includes("/chapter/detail")).length===1,"locked episode never reaches delivery request");
     return checks;
@@ -60,7 +67,7 @@ const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"
 const actual=(await import(pathToFileURL(path.resolve(root,"main.js")).href)).default;
 // The build tool deliberately strips source-only publication metadata.
 const sourceManifest=JSON.parse(fs.readFileSync("providers/mangaall/manifest.json","utf8"));
-assert.equal(sourceManifest.publication, sourceManifest.version.name === "0.7.0" ? "release" : "development");
+assert.equal(sourceManifest.publication, "release");
 assert.deepEqual(sourceManifest.version,manifest.version);
 const packaged=path.resolve(root)!==path.resolve("providers/mangaall");
 console.log("MANGAALL_DEVELOPMENT_ENTRYPOINT="+await runEntrypointFixtures(actual.reading,manifest,{packaged}));
