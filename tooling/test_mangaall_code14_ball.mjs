@@ -4,7 +4,7 @@ import {pathToFileURL} from "node:url";
 const root=process.argv[2];
 import fs from "node:fs";
 const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"));
-assert.deepEqual(manifest.version,{name:"0.7.2-dev",code:15});
+assert.deepEqual(manifest.version,{name:"0.7.2",code:15});
 assert.equal(manifest.permissions.network.origins.includes("https://mangaball.net"),true);
 assert.equal(manifest.permissions.network.origins.includes("https://mangaball.com"),false);
 assert.equal(manifest.permissions.network.origins.includes("https://kagane.moe"),true);
