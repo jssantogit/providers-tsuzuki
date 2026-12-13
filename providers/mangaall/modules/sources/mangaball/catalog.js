@@ -77,7 +77,7 @@ function hostAuthors(values) {
 function detailTransportFailure(error) {
   const match = /^MangaAll HTTP ([1-5][0-9]{2})$/.exec(error?.message || "");
   const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : match ? Number(match[1]) : null;
-  if (status === null || !(status === 408 || status === 429 || status === 401 || status === 403 || (status >= 500 && status <= 599))) return null;
+  if (status === null || !([400,401,403,404,408,410,422,429].includes(status) || (status >= 500 && status <= 599))) return null;
   return { status, restricted: [401,403,429].includes(status) };
 }
 export function createMangaBallAdapter(api, { allowPages = false } = {}) {
@@ -133,7 +133,10 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
     const nextCursor=exactPagination(data,page,24);
     const seen=new Set(),items=[];
     let detailsUsed=0,previews=0,detailRestricted=false;
-    for(const row of data.data) {
+    // Exact source names receive the bounded enrichment budget before unrelated hits.
+    const ordered=[...data.data].sort((a,b)=>Number(lookupTitleMatches([title],{title:b?.name,aliases:aliases(b??{})}))-
+      Number(lookupTitleMatches([title],{title:a?.name,aliases:aliases(a??{})})));
+    for(const row of ordered) {
       const id=cleanId(row?.id),name=safeText(row?.name,160);
       if(!id||!name) throw Error("MangaAll invalid API response");
       if(seen.has(id)) throw Error("MangaAll invalid API response");
@@ -165,8 +168,12 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
         if((detail?.code!=null&&detail.code!==200)||String(record?.id)!==id||!safeText(record?.name)) {
           throw Error("MangaAll invalid API response");
         }
-        item.title=safeText(record.name,160);
-        item.aliases=aliases(record);
+        const detailTitle=typeof record.name==="string"?record.name.trim():"";
+        if(detailTitle.length>160) throw Error("MangaAll invalid API response");
+        // Both names and alias sets came from the same attested native ID.
+        item.aliases=[...new Set([item.title,...item.aliases,...aliases(record)])]
+          .filter(name=>name!==detailTitle).slice(0,32);
+        item.title=detailTitle;
         if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) {
           item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
         }
