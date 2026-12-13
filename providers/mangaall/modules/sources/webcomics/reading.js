@@ -2,7 +2,7 @@
 // keiyoushi/extensions-source, src/all/webcomics (Apache-2.0).
 // No copied credentials, local-storage extraction or paid chapter unlocking.
 import { safeText, sourceId, chapterNumber } from "../mangadot/modules/http.js";
-import { exactLookupTitleMatches } from "../../router.js";
+import { exactLookupTitleMatches, lookupTitleMatches } from "../../router.js";
 
 const SOURCE = "webcomics";
 const ORIGIN = "https://official-website-api.webcomicsapp.com";
@@ -86,14 +86,20 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     if (!Array.isArray(data?.list)||data.list.length>20||typeof data.pagination?.next!=="boolean"||
         (data.pagination.next&&!data.list.length)) throw Error("MangaAll invalid API response");
     const seen=new Set(),items=[];
-    let details=0,previews=0;
-    for(const row of data.list) {
+    let details=0,previews=0,nonExactDetails=0;
+    // Search can return localized names. Enrich a bounded number of non-exact
+    // results to discover source-attested names; never treat search rank as identity.
+    const ordered=[...data.list].sort((a,b)=>Number(exactLookupTitleMatches(input.titles,b?.name))-
+      Number(exactLookupTitleMatches(input.titles,a?.name)));
+    for(const row of ordered) {
       const work=id(row?.book_id),title=safeText(row?.name,160);
       if (!title||seen.has(work)) throw Error("MangaAll invalid API response");
       seen.add(work);
       const item={externalWorkId:SOURCE+":"+work,title,language:null};
-      if(details<3&&exactLookupTitleMatches(input.titles,title)) {
+      const exact=exactLookupTitleMatches(input.titles,title);
+      if(details<3&&(exact||nonExactDetails<2)) {
         details++;
+        if(!exact)nonExactDetails++;
         try {
           const info=await api("info",facet,{book_id:work});
           const detailName=typeof info?.name==="string"?info.name.trim():"";
@@ -119,7 +125,8 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
             item.detailHttpStatus=error.httpStatus;
         }
       }
-      if(input.coverageEvidenceVersion===1&&previews<2&&
+      if(input.coverageEvidenceVersion===1&&previews<2&&item.authors?.length&&
+          lookupTitleMatches(input.titles,item)&&
           ["VERIFIED_WITH_ALIASES","VERIFIED_NO_ALIASES"].includes(item.detailOutcome)) {
         previews++;
         try {
