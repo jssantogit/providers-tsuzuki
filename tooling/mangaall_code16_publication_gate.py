@@ -20,6 +20,7 @@ APPROVAL = "PUBLISH_MANGAALL_CODE16"
 REVIEW_FILE = "review/mangaall-code16/approved-artifact.json"
 VERSION = {"name": "0.7.3", "code": 16}
 HEX = re.compile(r"[0-9a-f]{64}\Z")
+GIT_SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 EXPECTED_MANIFEST = {
     "manifestVersion": 1,
@@ -112,7 +113,7 @@ def check_code16_publication(root, event, authorization, approved_sha):
     if any(approval.get(key) != value for key, value in expected_lock.items()):
         raise ValueError("Code16 independently reviewed artifact lock missing or mismatched")
     for key in ("providerCiHead", "hostCiHead"):
-        if not isinstance(approval.get(key), str) or not HEX.fullmatch(approval[key]):
+        if not isinstance(approval.get(key), str) or not GIT_SHA.fullmatch(approval[key]):
             raise ValueError("Code16 approval requires exact Green CI heads")
     for key in ("providerCiRun", "hostCiRun", "hostPackageIntegrationRun"):
         if type(approval.get(key)) is not int or approval[key] <= 0:

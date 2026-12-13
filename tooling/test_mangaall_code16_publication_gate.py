@@ -71,6 +71,16 @@ class Code16PublicationGateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Green CI heads"):
             check_code16_publication(self.root, "workflow_dispatch", APPROVAL, "a" * 64)
 
+        lock.update(providerCiHead="b" * 64, hostCiHead="c" * 40)
+        review.write_text(json.dumps(lock), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Green CI heads"):
+            check_code16_publication(self.root, "workflow_dispatch", APPROVAL, "a" * 64)
+
+        lock["providerCiHead"] = "b" * 40
+        review.write_text(json.dumps(lock), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "run IDs"):
+            check_code16_publication(self.root, "workflow_dispatch", APPROVAL, "a" * 64)
+
     def test_code15_approval_cannot_authorize_code16_and_vice_versa(self):
         self.write_manifest(EXPECTED_MANIFEST)
         with self.assertRaisesRegex(ValueError, "Earlier generation approvals"):

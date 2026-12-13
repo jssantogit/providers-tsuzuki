@@ -32,6 +32,17 @@ def package_files(provider_dir: pathlib.Path):
 
 def build(provider_dir: pathlib.Path, output: pathlib.Path):
     manifest, files = package_files(provider_dir)
+    # Code16's Host contract includes an explicit runtime publication enum.
+    # Preserve historical package bytes and V1 compatibility for every older provider.
+    carries_publication = (
+        manifest.get("id") == "app.tsuzuki.mangaall"
+        and manifest.get("version", {}).get("code") == 16
+    )
+    if carries_publication and (
+        manifest.get("minHostApi", 0) < 2
+        or manifest.get("publication") not in {"development", "release"}
+    ):
+        raise SystemExit("Code16 requires Host API2 and explicit publication state")
     if len(files) > MAX_ENTRIES:
         raise SystemExit("Provider package contains too many files")
 
@@ -51,7 +62,7 @@ def build(provider_dir: pathlib.Path, output: pathlib.Path):
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o100644 << 16
             payload = path.read_bytes()
-            if relative == "manifest.json" and "publication" in manifest:
+            if relative == "manifest.json" and "publication" in manifest and not carries_publication:
                 # Source repository publication control is NOT part of the Host
                 # ProviderScriptManifest V1 schema (unknown keys fail closed).
                 # Keep the flag in the source file for publication policy and
