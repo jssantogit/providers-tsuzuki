@@ -1,5 +1,5 @@
 {
-  "reviewStatus": "pending-independent-review",
+  "reviewStatus": "approved-by-maintainer",
   "versionCode": 14,
   "versionName": "0.7.1",
   "artifactSha256": "671641aa853babfb84a7b09abab0ba64abc22e4143029b219d8346ea5330ff2b",
@@ -9,5 +9,8 @@
   "unsignedReleaseArtifact": 16674502183,
   "hostGreenRun": 49100131658,
   "exactHostPackageIntegration": "not-executed",
-  "note": "Review evidence only. This file is not the authorization lock and cannot authorize publication."
+  "note": "Maintainer authorization recorded; no claim of separate Host/package integration execution. The actual gate uses approved-artifact.json and manual workflow dispatch.",
+  "approvalEvidence": "Maintainer explicitly approved the stated exact release digest in the conversation on 2026-12-13.",
+  "releaseCiRun": 49110146720,
+  "pullRequestCiRun": 49110163925
 }
