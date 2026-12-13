@@ -32,8 +32,8 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
     }}
   };
   try {
-    check(manifest.version.code===14&&manifest.version.name==="0.7.1-dev","exact unsigned code14 candidate identity");
-    const expectedPublication="development";
+    check(manifest.version.code===14&&manifest.version.name==="0.7.1","exact unsigned code14 candidate identity");
+    const expectedPublication="release";
     check(packaged?!Object.hasOwn(manifest,"publication"):manifest.publication===expectedPublication,"source publication policy and runtime manifest are distinct");
     check(manifest.permissions.network.origins.includes("https://official-website-api.webcomicsapp.com"),"API grant");
     check(manifest.permissions.network.origins.includes("https://*.mangaina.com"),"image grant");
@@ -67,7 +67,7 @@ const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"
 const actual=(await import(pathToFileURL(path.resolve(root,"main.js")).href)).default;
 // The build tool deliberately strips source-only publication metadata.
 const sourceManifest=JSON.parse(fs.readFileSync("providers/mangaall/manifest.json","utf8"));
-assert.equal(sourceManifest.publication, sourceManifest.version.name === "0.7.0" ? "release" : "development");
+assert.equal(sourceManifest.publication, "release");
 assert.deepEqual(sourceManifest.version,manifest.version);
 const packaged=path.resolve(root)!==path.resolve("providers/mangaall");
 console.log("MANGAALL_DEVELOPMENT_ENTRYPOINT="+await runEntrypointFixtures(actual.reading,manifest,{packaged}));
