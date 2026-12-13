@@ -175,4 +175,31 @@ for (const secondHasAuthor of [false,true]) {
   assert.deepEqual(selected.authors,secondHasAuthor?["Writer"]:[]);
   assert.equal(observed.items[secondHasAuthor?0:1].coverageOutcome,undefined);
 }
+// Creator fallback is limited to the explicit author field of the same
+// native ID after successful detail verification.
+for (const [searchAuthor,detailAuthor,expected] of [
+  [[{name:"Writer"}],undefined,["Writer"]],
+  [[{name:"Writer"}],null,["Writer"]],
+  [[{name:"Writer"}],[],[]],
+  [[{name:"Writer"}],[{name:"Other"}],[]],
+  [[{name:"writer"}],[{name:"Writer"},{name:"Artist"}],["Writer","Artist"]],
+  [[{name:"Writer"},{name:""}],undefined,[]],
+  [[{name:"Writer"}],"invalid",[]],
+  [undefined,[{name:"Writer"}],["Writer"]],
+]) {
+  const credits=createMangaBallDirectAdapter(async(method,route)=>{
+    if(route.endsWith("search-advanced"))return {data:[{id:"work",name:"Fixture",author:searchAuthor}],
+      pagination:{page:1,total_pages:1}};
+    return {data:{id:"work",name:"Fixture",author:detailAuthor}};
+  });
+  const result=await credits.lookup({titles:["Fixture"],requestedLanguage:"en",editorialEvidenceVersion:1});
+  assert.deepEqual(result.items[0].authors,expected);
+}
+const foreignDetail=createMangaBallDirectAdapter(async(method,route)=>{
+  if(route.endsWith("search-advanced"))return {data:[{id:"work",name:"Fixture",author:[{name:"Writer"}]}],
+    pagination:{page:1,total_pages:1}};
+  return {data:{id:"foreign",name:"Fixture"}};
+});
+await assert.rejects(foreignDetail.lookup({titles:["Fixture"],requestedLanguage:"en",editorialEvidenceVersion:1}),
+  /invalid API response/);
 console.log("MANGAALL_MANGABALL_DIRECT=PASS");
