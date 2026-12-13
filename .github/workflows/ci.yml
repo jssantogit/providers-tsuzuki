@@ -409,7 +409,7 @@ jobs:
           retention-days: 7
 
   code14-mangaball-origin-candidate:
-    name: Code14 exact MangaBall origin migration (unsigned, offline)
+    name: Code14 exact release candidate and signed baseline (offline)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -426,21 +426,34 @@ jobs:
       - name: Verify signed sequence38 and exact permission delta
         run: |
           set -euo pipefail
-          git diff --exit-code 50bc6b88c1f331437ef4d7ea353bd253346ac567 -- dist repository providers/mangafire
           node tooling/verify_index.mjs
           python3 - <<'PY'
           import json
           import subprocess
           from pathlib import Path
           old = json.loads(subprocess.check_output(["git", "show", "50bc6b88c1f331437ef4d7ea353bd253346ac567:providers/mangaall/manifest.json"]))
-          old["version"] = {"name": "0.7.1-dev", "code": 14}
-          old["publication"] = "development"
+          old["version"] = {"name": "0.7.1", "code": 14}
+          old["publication"] = "release"
           old["permissions"]["network"]["origins"] = [
               "https://mangaball.net" if origin == "https://mangaball.com" else origin
               for origin in old["permissions"]["network"]["origins"]
           ]
           old["permissions"]["network"]["origins"] += ["https://kagane.moe", "https://kstatic.to"]
           assert json.loads(Path("providers/mangaall/manifest.json").read_text()) == old
+          baseline = "50bc6b88c1f331437ef4d7ea353bd253346ac567"
+          prior = json.loads(subprocess.check_output(["git", "show", baseline + ":dist/index.payload.json"]))
+          current = json.loads(Path("dist/index.payload.json").read_text())
+          if current["sequence"] == 38:
+              subprocess.run(["git", "diff", "--exit-code", baseline, "--", "dist", "repository", "providers/mangafire"], check=True)
+          elif current["sequence"] == 39:
+              assert prior["sequence"] == 38
+              assert current["repositoryId"] == prior["repositoryId"]
+              expected = next(p for p in prior["providers"] if p["providerId"] == "app.tsuzuki.mangaall")
+              expected.update(versionName="0.7.1", versionCode=14, sha256="671641aa853babfb84a7b09abab0ba64abc22e4143029b219d8346ea5330ff2b", artifactUrl=expected["artifactUrl"].replace("-13.tsz", "-14.tsz"))
+              assert current["providers"] == prior["providers"]
+              subprocess.run(["git", "diff", "--exit-code", baseline, "--", "repository/public-key.pem", "providers/mangafire", "dist/providers/app.tsuzuki.mangaall-13.tsz"], check=True)
+          else:
+              raise AssertionError("Expected signed sequence38 or exact code14 sequence39")
           PY
           python3 tooling/check_repository.py
       - name: Build and verify actual candidate, no live requests
@@ -456,7 +469,7 @@ jobs:
           node tooling/test_mangaall_atsumaru_direct.mjs "$dir"
           node tooling/test_mangaall_onisaga_kagane_direct.mjs "$dir"
           node tooling/test_mangaall_comikey_webcomics.mjs "$dir"
-          sha256sum "$RUNNER_TEMP/code14.tsz"
+          echo "671641aa853babfb84a7b09abab0ba64abc22e4143029b219d8346ea5330ff2b  $RUNNER_TEMP/code14.tsz" | sha256sum -c
       - name: Expanded provider regression suite
         run: npm run test:mangaall-expansion
       - name: Verify no earlier approval can publish code14
@@ -474,19 +487,10 @@ jobs:
               else:
                   raise AssertionError("Unreviewed code14 publication was permitted")
           PY
-      - name: Retain unsigned candidate for review only
-        uses: actions/upload-artifact@v4
-        with:
-          name: mangaall-code14-UNSIGNED-OFFLINE
-          path: ${{ runner.temp }}/code14.tsz
-          if-no-files-found: error
-          retention-days: 7
-      - name: Derive exact unsigned release for review
-        run: python3 tooling/prepare_mangaall_code14_release.py "$RUNNER_TEMP/code14.tsz" "$RUNNER_TEMP/code14-release.tsz"
-      - name: Retain unsigned release for review only
+      - name: Retain exact unsigned release for review only
         uses: actions/upload-artifact@v4
         with:
           name: mangaall-code14-UNSIGNED-RELEASE-PREFLIGHT
-          path: ${{ runner.temp }}/code14-release.tsz
+          path: ${{ runner.temp }}/code14.tsz
           if-no-files-found: error
           retention-days: 7
