@@ -497,7 +497,7 @@ jobs:
           retention-days: 7
 
   code15-smoke2-candidate:
-    name: Code15 smoke2 exact unsigned package (offline)
+    name: Code15 exact unsigned release candidate (offline)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -514,15 +514,28 @@ jobs:
       - name: Verify immutable signed code14 and unchanged permissions
         run: |
           set -euo pipefail
-          git diff --exit-code 49a4cd58dcda0d63406b020316da23f0315d585c -- dist repository providers/mangafire
           node tooling/verify_index.mjs
           python3 - <<'PY'
           import json
           import subprocess
           from pathlib import Path
           prior = json.loads(subprocess.check_output(["git", "show", "49a4cd58dcda0d63406b020316da23f0315d585c:providers/mangaall/manifest.json"]))
-          prior["version"] = {"name": "0.7.2-dev", "code": 15}
-          prior["publication"] = "development"
+          baseline = "49a4cd58dcda0d63406b020316da23f0315d585c"
+          old_index = json.loads(subprocess.check_output(["git", "show", baseline + ":dist/index.payload.json"]))
+          current = json.loads(Path("dist/index.payload.json").read_text())
+          if current["sequence"] == 39:
+              subprocess.run(["git", "diff", "--exit-code", baseline, "--", "dist", "repository", "providers/mangafire"], check=True)
+          elif current["sequence"] == 40:
+              lock = json.loads(Path("review/mangaall-code15/approved-artifact.json").read_text())
+              assert lock["reviewStatus"] == "approved" and lock["versionCode"] == 15
+              expected = next(p for p in old_index["providers"] if p["providerId"] == "app.tsuzuki.mangaall")
+              expected.update(versionName="0.7.2", versionCode=15, sha256=lock["artifactSha256"], artifactUrl=expected["artifactUrl"].replace("-14.tsz", "-15.tsz"))
+              assert current["providers"] == old_index["providers"]
+              subprocess.run(["git", "diff", "--exit-code", baseline, "--", "repository/public-key.pem", "providers/mangafire", "dist/providers/app.tsuzuki.mangaall-14.tsz"], check=True)
+          else:
+              raise AssertionError("Expected signed sequence39 or exact code15 sequence40")
+          prior["version"] = {"name": "0.7.2", "code": 15}
+          prior["publication"] = "release"
           assert json.loads(Path("providers/mangaall/manifest.json").read_text()) == prior
           PY
           python3 tooling/check_repository.py
@@ -542,10 +555,12 @@ jobs:
           sha256sum "$RUNNER_TEMP/code15.tsz"
       - name: Expanded provider regression suite
         run: npm run test:mangaall-expansion
+      - name: Code15 publication authorization regression
+        run: python3 -m unittest discover -s tooling -p 'test_mangaall_code15_publication_gate.py' -v
       - name: Retain unsigned candidate for review only
         uses: actions/upload-artifact@v4
         with:
-          name: mangaall-code15-UNSIGNED-OFFLINE
+          name: mangaall-code15-UNSIGNED-RELEASE-PREFLIGHT
           path: ${{ runner.temp }}/code15.tsz
           if-no-files-found: error
           retention-days: 7
