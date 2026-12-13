@@ -32,8 +32,8 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
     }}
   };
   try {
-    check(manifest.version.code===14&&manifest.version.name==="0.7.1","exact unsigned code14 candidate identity");
-    const expectedPublication="release";
+    check(manifest.version.code===15&&manifest.version.name==="0.7.2-dev","exact unsigned code15 candidate identity");
+    const expectedPublication="development";
     check(packaged?!Object.hasOwn(manifest,"publication"):manifest.publication===expectedPublication,"source publication policy and runtime manifest are distinct");
     check(manifest.permissions.network.origins.includes("https://official-website-api.webcomicsapp.com"),"API grant");
     check(manifest.permissions.network.origins.includes("https://*.mangaina.com"),"image grant");
@@ -43,8 +43,8 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
       check(!events.some(e=>e.source===source&&e.outcome==="started"),"no false invocation: "+source);
       check(!result.items.some(item=>item.externalWorkId.startsWith(source+":")),"no false reading candidate: "+source);
     }
-    check(events.some(e=>e.source==="kagane"&&e.stage==="lookup"&&e.outcome==="started"),"Kagane active in code14");
-    check(!events.some(e=>e.source==="kagane"&&e.outcome==="not_reading_ready"),"Kagane is not catalog-only in code14");
+    check(events.some(e=>e.source==="kagane"&&e.stage==="lookup"&&e.outcome==="started"),"Kagane active in code15");
+    check(!events.some(e=>e.source==="kagane"&&e.outcome==="not_reading_ready"),"Kagane is not catalog-only in code15");
     const hit=result.items.find(item=>item.externalWorkId==="webcomics:"+work);
     check(hit?.coverageObservedCount===1&&hit.authors?.[0]==="Independent Author","Webcomics survives other-source failures");
     check(events.some(e=>e.source==="webcomics"&&e.stage==="lookup"&&e.outcome==="published"),"lookup telemetry");
@@ -67,7 +67,7 @@ const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"
 const actual=(await import(pathToFileURL(path.resolve(root,"main.js")).href)).default;
 // The build tool deliberately strips source-only publication metadata.
 const sourceManifest=JSON.parse(fs.readFileSync("providers/mangaall/manifest.json","utf8"));
-assert.equal(sourceManifest.publication, "release");
+assert.equal(sourceManifest.publication, "development");
 assert.deepEqual(sourceManifest.version,manifest.version);
 const packaged=path.resolve(root)!==path.resolve("providers/mangaall");
 console.log("MANGAALL_DEVELOPMENT_ENTRYPOINT="+await runEntrypointFixtures(actual.reading,manifest,{packaged}));
