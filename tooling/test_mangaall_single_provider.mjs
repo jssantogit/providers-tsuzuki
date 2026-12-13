@@ -10,6 +10,13 @@ assert.equal(manifest.id, "app.tsuzuki.mangaall");
 assert.equal(manifest.name, "MangaAll");
 assertUnifiedManifestContract(manifest);
 const origins = new Set(manifest.permissions.network.origins);
+for (const parked of ["https://onisaga.com","https://media.onisaga.com","https://kagane.moe","https://kstatic.to"]) {
+  assert.ok(!origins.has(parked), "parked providers must not retain network permission: " + parked);
+}
+const entrypointSource=fs.readFileSync(path.join(dir,"main.js"),"utf8");
+assert.match(entrypointSource,/const sourceIds = \["mangadex", "mangadot", "mangafire", "mangaball", "atsumaru", "webcomics"\]/);
+assert.doesNotMatch(entrypointSource,/\b(?:onisaga|kagane)\s*:/,
+  "parked providers must not be loaded into the active source adapter registry");
 for (const origin of ["https://api.mangadex.org", "https://mangadot.net", "https://mangafire.to"]) {
   assert.ok(origins.has(origin), "a source must be granted in the single signed manifest");
 }
