@@ -80,4 +80,34 @@ assert.equal(recovered.items[0].authors,undefined);
 assert.deepEqual(recovered.items[1].aliases,["Fixture"]);
 assert.equal(recovered.items[1].coverageObservedCount,1);
 assert.equal(recoveryCalls.filter(x=>x.route.endsWith("/failed")).length,1);
+// Replay the physical smoke sequence: search 200, detail 200, inventory 400.
+// Coverage failure must not erase a separately attested title and author.
+const inventoryCalls=[];
+globalThis.tsuzuki={http:{async request(method,url,headers,body){
+  const route=new URL(url).pathname;
+  inventoryCalls.push({method,route,headers:JSON.parse(headers),body});
+  if(route.endsWith("/search-advanced"))return JSON.stringify({statusCode:200,body:JSON.stringify({
+    data:[{id:"work",name:"Fixture"}],pagination:{page:1,total_pages:1}
+  })});
+  if(route.endsWith("/title/detail/work"))return JSON.stringify({statusCode:200,body:JSON.stringify({
+    data:{id:"work",name:"Fixture",author:[{name:"Writer"}]}
+  })});
+  assert.equal(route,"/api/v1/chapter/chapter-listing-by-title-id");
+  assert.equal(method,"POST");
+  assert.equal(JSON.parse(headers)["Content-Type"],"application/json");
+  assert.deepEqual(JSON.parse(body),{title_id:"work"});
+  return JSON.stringify({statusCode:400,body:"{}"});
+}}};
+const coverageFailed=await createMangaBallDirectAdapter().lookup({
+  titles:["Fixture"],requestedLanguage:"en",diagnosticsVersion:1,
+  editorialEvidenceVersion:1,coverageEvidenceVersion:1
+});
+assert.deepEqual(inventoryCalls.map(x=>x.method),["GET","GET","POST"]);
+assert.equal(coverageFailed.items.length,1);
+assert.equal(coverageFailed.items[0].externalWorkId,"mangaball:work");
+assert.deepEqual(coverageFailed.items[0].authors,["Writer"]);
+assert.equal(coverageFailed.items[0].detailOutcome,"VERIFIED_NO_ALIASES");
+assert.equal(coverageFailed.items[0].coverageOutcome,"FAILED");
+assert.equal(coverageFailed.items[0].coverageObservedCount,undefined);
+delete globalThis.tsuzuki;
 console.log("MANGAALL_MANGABALL_DIRECT=PASS");
