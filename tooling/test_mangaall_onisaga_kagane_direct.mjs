@@ -88,7 +88,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     await rejects(()=>oni.pages({binding,providerChapterId:"onisaga:fixture:unit:release"}),/untrusted image origin/);
     badPages=false;
 
-    detailStatus=403;
+    detailFails=true;detailStatus=403;
     const deniedBefore=calls.length;
     await rejects(()=>oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1}),/HTTP 403/);
     check(calls.length===deniedBefore+2,"detail access refusal stops OniSaga lookup");
