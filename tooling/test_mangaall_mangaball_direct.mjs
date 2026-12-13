@@ -202,4 +202,15 @@ const foreignDetail=createMangaBallDirectAdapter(async(method,route)=>{
 });
 await assert.rejects(foreignDetail.lookup({titles:["Fixture"],requestedLanguage:"en",editorialEvidenceVersion:1}),
   /invalid API response/);
+for (const status of [301,401,403,429]) {
+  let attempts=0;
+  const refused=createMangaBallDirectAdapter(async()=>{
+    attempts++;
+    throw Object.assign(Error("MangaAll HTTP "+status),{httpStatus:status});
+  });
+  for (let index=0;index<2;index++) {
+    await assert.rejects(refused.lookup({titles:["Fixture"],requestedLanguage:"en"}),e=>e.httpStatus===status);
+  }
+  assert.equal(attempts,1);
+}
 console.log("MANGAALL_MANGABALL_DIRECT=PASS");
