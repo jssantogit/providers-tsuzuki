@@ -49,10 +49,24 @@ function aliases(record) {
   if (!Array.isArray(record.alternateName)) throw Error("MangaAll invalid API response");
   return [...new Set(record.alternateName.map(x => safeText(x)).filter(Boolean))].slice(0,32);
 }
-function authors(record) {
-  if (record.author == null) return [];
-  if (!Array.isArray(record.author)) throw Error("MangaAll invalid API response");
-  return hostAuthors(record.author.map(x => x?.name));
+function authors(record, searchRecord) {
+  // Both records refer to the same verified native ID. Only the already
+  // supported explicit author relationship can supply names; never use a
+  // description, uploader, scanlation group, or unverified title match.
+  const detail = record.author;
+  const search = searchRecord.author;
+  const from = value => Array.isArray(value) ? hostAuthors(value.map(x => x?.name)) : [];
+  if (detail == null) return from(search);
+  const names = from(detail);
+  if (!names.length) return [];
+  // If both endpoints publish complete but contradictory creator lists,
+  // retain the title and withhold creator evidence until reconciled.
+  const other = from(search);
+  if (other.length) {
+    const keys = new Set(names.map(x=>x.normalize("NFC").toLowerCase()));
+    if (other.some(x=>!keys.has(x.normalize("NFC").toLowerCase()))) return [];
+  }
+  return names;
 }
 function exactPagination(data,page,limit) {
   const paging = data?.pagination;
@@ -186,7 +200,7 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
         if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) {
           item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
         }
-        if(input?.editorialEvidenceVersion===1||input?.diagnosticsVersion===2) item.authors=authors(record);
+        if(input?.editorialEvidenceVersion===1||input?.diagnosticsVersion===2) item.authors=authors(record,row);
         if(input?.coverageEvidenceVersion===1&&lookupTitleMatches([title],item)) {
           coverageCandidates.push({item,id});
         }
