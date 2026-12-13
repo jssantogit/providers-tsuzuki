@@ -30,7 +30,7 @@ export function createMangaBallDirectAdapter(request = makeClient("https://manga
       return await request(...args);
     } catch (error) {
       const status = responseStatus(error);
-      if (status === 301 || status === 403) terminalStatus = status;
+      if ([301,401,403,429].includes(status)) terminalStatus = status;
       throw error;
     }
   };
