@@ -56,4 +56,28 @@ assert.equal(new URL(originCalls[0].url).hostname,"mangaball.net");
 assert.equal(originCalls[0].headers.Origin,"https://mangaball.net");
 assert.ok(originCalls[0].headers.Referer.startsWith("https://mangaball.net/"));
 delete globalThis.tsuzuki;
+const recoveryCalls=[];
+const recovery=createMangaBallDirectAdapter(async(method,route,query,body)=>{
+  recoveryCalls.push({method,route,body});
+  if(route.endsWith("search-advanced"))return {data:[
+    {id:"unrelated",name:"Another title"},
+    {id:"failed",name:"Fixture"},
+    {id:"good",name:"Fixture"},
+  ],pagination:{page:1,total_pages:1}};
+  if(route.endsWith("/failed"))throw Object.assign(Error("MangaAll HTTP 400"),{httpStatus:400});
+  if(route.endsWith("/good"))return {data:{id:"good",name:"Localized fixture",author:[{name:"Writer"}]}};
+  if(route.endsWith("chapter-listing-by-title-id"))return {ALL_CHAPTERS:[
+    {number_float:1,translations:[{id:"chapter",language:"en",title_id:"good"}]}
+  ]};
+  throw Error("unexpected route "+route);
+});
+const recovered=await recovery.lookup({titles:["Fixture"],requestedLanguage:"en",diagnosticsVersion:2,
+  editorialEvidenceVersion:1,coverageEvidenceVersion:1});
+assert.deepEqual(recovered.items.map(x=>x.externalWorkId),["mangaball:failed","mangaball:good","mangaball:unrelated"]);
+assert.equal(recovered.items[0].detailHttpStatus,400);
+assert.equal(recovered.items[0].detailOutcome,"DETAIL_FAILED");
+assert.equal(recovered.items[0].authors,undefined);
+assert.deepEqual(recovered.items[1].aliases,["Fixture"]);
+assert.equal(recovered.items[1].coverageObservedCount,1);
+assert.equal(recoveryCalls.filter(x=>x.route.endsWith("/failed")).length,1);
 console.log("MANGAALL_MANGABALL_DIRECT=PASS");
