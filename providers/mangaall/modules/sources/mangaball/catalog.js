@@ -77,14 +77,17 @@ function hostAuthors(values) {
 function detailTransportFailure(error) {
   const match = /^MangaAll HTTP ([1-5][0-9]{2})$/.exec(error?.message || "");
   const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : match ? Number(match[1]) : null;
-  if (status === null || !([400,401,403,404,408,410,422,429].includes(status) || (status >= 500 && status <= 599))) return null;
-  return { status, restricted: [401,403,429].includes(status) };
+  if (status === null || !([301,400,401,403,404,408,410,422,429].includes(status) || (status >= 500 && status <= 599))) return null;
+  return { status, restricted: [301,401,403,429].includes(status) };
 }
 export function createMangaBallAdapter(api, { allowPages = false } = {}) {
   if (typeof api !== "function") throw Error("MangaBall transport required");
 
-  async function inventory(workId,language) {
-    const data = await api("POST","/api/v1/chapter/chapter-listing-by-title-id",[],{title_id:workId});
+  function requestInventory(workId) {
+    return api("POST","/api/v1/chapter/chapter-listing-by-title-id",[],{title_id:workId});
+  }
+
+  function parseInventory(data,workId,language) {
     if (data?.code != null && data.code !== 200) throw Error("MangaAll invalid API response");
     const grouped=Array.isArray(data?.ALL_CHAPTERS);
     const rows=grouped?data.ALL_CHAPTERS:data?.data;
@@ -117,6 +120,10 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
       } else add(row,null);
     }
     return items;
+  }
+
+  async function inventory(workId,language) {
+    return parseInventory(await requestInventory(workId),workId,language);
   }
 
   async function lookup(input) {
@@ -155,11 +162,12 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
           detail=await api("GET","/api/v1/title/detail/"+id);
         } catch(error) {
           const failure=detailTransportFailure(error);
-          if(!failure) throw error;
-          detailRestricted=failure.restricted;
+          // A rejected transport promise cannot establish detail identity. Keep the
+          // search candidate, but stop enrichment on unknown/terminal failures.
+          detailRestricted=!failure||failure.restricted;
           if(input?.diagnosticsVersion===1||input?.diagnosticsVersion===2) {
             item.detailOutcome="DETAIL_FAILED";
-            item.detailHttpStatus=failure.status;
+            if(failure) item.detailHttpStatus=failure.status;
           }
           items.push(item);
           continue;
@@ -181,17 +189,21 @@ export function createMangaBallAdapter(api, { allowPages = false } = {}) {
         if(input?.coverageEvidenceVersion===1&&item.authors?.length&&
             lookupTitleMatches([title],item)&&previews<1) {
           previews++;
-          let rows;
+          let response;
           try {
-            rows=await inventory(id,language);
+            response=await requestInventory(id);
           } catch(error) {
+            // The transport failed before inventory validation. Preserve separately
+            // verified detail evidence, never promote this to observed coverage.
             const failure=detailTransportFailure(error);
-            if(!failure) throw error;
-            detailRestricted=failure.restricted;
+            detailRestricted=!failure||failure.restricted;
             item.coverageOutcome="FAILED";
             items.push(item);
             continue;
           }
+          // Parsing remains outside transport recovery: conflicting work IDs,
+          // duplicate identities, malformed languages or rows must still fail closed.
+          const rows=parseInventory(response,id,language);
           // Coverage range describes the same bounded preview as its count.
           const numbers=rows.slice(0,200).map(x=>x.rawNumber).filter(x=>x!==null).map(x=>Math.round(x*1000));
           item.coverageOutcome=rows.length?"OBSERVED":"EMPTY";
