@@ -566,10 +566,12 @@ jobs:
           import hashlib
           import json
           import os
+          import sys
           from pathlib import Path
-          from build_provider import build
 
           root = Path.cwd()
+          sys.path.insert(0, str(root / "tooling"))
+          from build_provider import build
           manifest = json.loads((root / "providers/mangaall/manifest.json").read_text())
           version = manifest.get("version", {})
           if manifest.get("id") != "app.tsuzuki.mangaall" or version.get("code") != 16:
