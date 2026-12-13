@@ -46,12 +46,8 @@
         "https://*.red-and-blue.net",
         "https://atsu.moe",
         "https://cdn.atsu.moe",
-        "https://onisaga.com",
-        "https://media.onisaga.com",
         "https://official-website-api.webcomicsapp.com",
-        "https://*.mangaina.com",
-        "https://kagane.moe",
-        "https://kstatic.to"
+        "https://*.mangaina.com"
       ],
       "localNetwork": false
     },
