@@ -409,12 +409,13 @@ jobs:
           retention-days: 7
 
   code14-mangaball-origin-candidate:
-    name: Code14 exact release candidate and signed baseline (offline)
+    name: Historical code14 exact published package (offline)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 49a4cd58dcda0d63406b020316da23f0315d585c
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -492,5 +493,59 @@ jobs:
         with:
           name: mangaall-code14-UNSIGNED-RELEASE-PREFLIGHT
           path: ${{ runner.temp }}/code14.tsz
+          if-no-files-found: error
+          retention-days: 7
+
+  code15-smoke2-candidate:
+    name: Code15 smoke2 exact unsigned package (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify immutable signed code14 and unchanged permissions
+        run: |
+          set -euo pipefail
+          git diff --exit-code 49a4cd58dcda0d63406b020316da23f0315d585c -- dist repository providers/mangafire
+          node tooling/verify_index.mjs
+          python3 - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+          prior = json.loads(subprocess.check_output(["git", "show", "49a4cd58dcda0d63406b020316da23f0315d585c:providers/mangaall/manifest.json"]))
+          prior["version"] = {"name": "0.7.2-dev", "code": 15}
+          prior["publication"] = "development"
+          assert json.loads(Path("providers/mangaall/manifest.json").read_text()) == prior
+          PY
+          python3 tooling/check_repository.py
+      - name: Build and verify exact candidate without live requests
+        run: |
+          set -euo pipefail
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code15.tsz"
+          dir="$RUNNER_TEMP/code15-extracted"
+          python3 -m zipfile -e "$RUNNER_TEMP/code15.tsz" "$dir"
+          printf '{"type":"module"}\n' > "$dir/package.json"
+          node tooling/test_mangaall_code14_ball.mjs "$dir"
+          node tooling/test_mangaall_development_entrypoint.mjs "$dir"
+          node tooling/test_mangaall_mangaball_direct.mjs "$dir"
+          node tooling/test_mangaall_atsumaru_direct.mjs "$dir"
+          node tooling/test_mangaall_onisaga_kagane_direct.mjs "$dir"
+          node tooling/test_mangaall_comikey_webcomics.mjs "$dir"
+          sha256sum "$RUNNER_TEMP/code15.tsz"
+      - name: Expanded provider regression suite
+        run: npm run test:mangaall-expansion
+      - name: Retain unsigned candidate for review only
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code15-UNSIGNED-OFFLINE
+          path: ${{ runner.temp }}/code15.tsz
           if-no-files-found: error
           retention-days: 7
