@@ -12,12 +12,13 @@ import mangaDex from "./modules/sources/mangadex/main.js";
 import mangaDot from "./modules/sources/mangadot/future-main.js";
 import mangaFire from "./modules/sources/mangafire/main.js";
 import mangaBall from "./modules/sources/mangaball/main.js";
-import oniSaga from "./modules/sources/onisaga/main.js";
 import { createWebcomicsAdapter } from "./modules/sources/webcomics/reading.js";
 import { createAtsumaruAdapter } from "./modules/sources/atsumaru/reading.js";
-import { createKaganeCatalogAdapter } from "./modules/sources/kagane/catalog.js";
 
-const sourceIds = ["mangadex", "mangadot", "mangafire", "mangaball", "atsumaru", "onisaga", "webcomics", "kagane"];
+// Kagane and OniSaga are parked after repeated upstream HTTP 403 responses.
+// Their source code remains for a future, separately reviewed investigation,
+// but the active package no longer issues requests to either site.
+const sourceIds = ["mangadex", "mangadot", "mangafire", "mangaball", "atsumaru", "webcomics"];
 
 const adapters = assertReadingReadyAdapters({
   mangadex: mangaDex.reading,
@@ -25,9 +26,7 @@ const adapters = assertReadingReadyAdapters({
   mangafire: mangaFire.reading,
   mangaball: mangaBall.reading,
   atsumaru: createAtsumaruAdapter(),
-  onisaga: oniSaga.reading,
   webcomics: createWebcomicsAdapter(),
-  kagane: createKaganeCatalogAdapter(undefined, { allowPages: true }),
 }, sourceIds);
 
 // Catalog-only sources have no approved Reader delivery contract. Report them
