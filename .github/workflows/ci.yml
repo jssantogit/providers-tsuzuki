@@ -557,6 +557,8 @@ jobs:
         run: npm run test:mangaall-expansion
       - name: Code15 publication authorization regression
         run: python3 -m unittest discover -s tooling -p 'test_mangaall_code15_publication_gate.py' -v
+      - name: Code16 release authorization regression
+        run: python3 -m unittest discover -s tooling -p 'test_mangaall_code16_publication_gate.py' -v
       - name: Retain unsigned candidate for review only
         uses: actions/upload-artifact@v4
         with:
