@@ -439,6 +439,7 @@ jobs:
               "https://mangaball.net" if origin == "https://mangaball.com" else origin
               for origin in old["permissions"]["network"]["origins"]
           ]
+          old["permissions"]["network"]["origins"] += ["https://kagane.moe", "https://kstatic.to"]
           assert json.loads(Path("providers/mangaall/manifest.json").read_text()) == old
           PY
           python3 tooling/check_repository.py
