@@ -409,12 +409,13 @@ jobs:
           retention-days: 7
 
   code14-mangaball-origin-candidate:
-    name: Code14 exact release candidate and signed baseline (offline)
+    name: Historical code14 exact published package (offline)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 49a4cd58dcda0d63406b020316da23f0315d585c
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -492,5 +493,74 @@ jobs:
         with:
           name: mangaall-code14-UNSIGNED-RELEASE-PREFLIGHT
           path: ${{ runner.temp }}/code14.tsz
+          if-no-files-found: error
+          retention-days: 7
+
+  code15-smoke2-candidate:
+    name: Code15 exact unsigned release candidate (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify immutable signed code14 and unchanged permissions
+        run: |
+          set -euo pipefail
+          node tooling/verify_index.mjs
+          python3 - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+          prior = json.loads(subprocess.check_output(["git", "show", "49a4cd58dcda0d63406b020316da23f0315d585c:providers/mangaall/manifest.json"]))
+          baseline = "49a4cd58dcda0d63406b020316da23f0315d585c"
+          old_index = json.loads(subprocess.check_output(["git", "show", baseline + ":dist/index.payload.json"]))
+          current = json.loads(Path("dist/index.payload.json").read_text())
+          if current["sequence"] == 39:
+              subprocess.run(["git", "diff", "--exit-code", baseline, "--", "dist", "repository", "providers/mangafire"], check=True)
+          elif current["sequence"] == 40:
+              lock = json.loads(Path("review/mangaall-code15/approved-artifact.json").read_text())
+              assert lock["reviewStatus"] == "approved" and lock["versionCode"] == 15
+              expected = next(p for p in old_index["providers"] if p["providerId"] == "app.tsuzuki.mangaall")
+              expected.update(versionName="0.7.2", versionCode=15, sha256=lock["artifactSha256"], artifactUrl=expected["artifactUrl"].replace("-14.tsz", "-15.tsz"))
+              assert current["providers"] == old_index["providers"]
+              subprocess.run(["git", "diff", "--exit-code", baseline, "--", "repository/public-key.pem", "providers/mangafire", "dist/providers/app.tsuzuki.mangaall-14.tsz"], check=True)
+          else:
+              raise AssertionError("Expected signed sequence39 or exact code15 sequence40")
+          prior["version"] = {"name": "0.7.2", "code": 15}
+          prior["publication"] = "release"
+          assert json.loads(Path("providers/mangaall/manifest.json").read_text()) == prior
+          PY
+          python3 tooling/check_repository.py
+      - name: Build and verify exact candidate without live requests
+        run: |
+          set -euo pipefail
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code15.tsz"
+          dir="$RUNNER_TEMP/code15-extracted"
+          python3 -m zipfile -e "$RUNNER_TEMP/code15.tsz" "$dir"
+          printf '{"type":"module"}\n' > "$dir/package.json"
+          node tooling/test_mangaall_code14_ball.mjs "$dir"
+          node tooling/test_mangaall_development_entrypoint.mjs "$dir"
+          node tooling/test_mangaall_mangaball_direct.mjs "$dir"
+          node tooling/test_mangaall_atsumaru_direct.mjs "$dir"
+          node tooling/test_mangaall_onisaga_kagane_direct.mjs "$dir"
+          node tooling/test_mangaall_comikey_webcomics.mjs "$dir"
+          sha256sum "$RUNNER_TEMP/code15.tsz"
+      - name: Expanded provider regression suite
+        run: npm run test:mangaall-expansion
+      - name: Code15 publication authorization regression
+        run: python3 -m unittest discover -s tooling -p 'test_mangaall_code15_publication_gate.py' -v
+      - name: Retain unsigned candidate for review only
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code15-UNSIGNED-RELEASE-PREFLIGHT
+          path: ${{ runner.temp }}/code15.tsz
           if-no-files-found: error
           retention-days: 7

@@ -1,0 +1,18 @@
+{
+  "reviewStatus": "approved-by-maintainer",
+  "versionCode": 15,
+  "versionName": "0.7.2",
+  "artifactSha256": "5a30a5001392276280f484ca07547fd99d6d4322f494d6e1792177dec6662e97",
+  "priorSequence": 39,
+  "priorCode14Sha256": "671641aa853babfb84a7b09abab0ba64abc22e4143029b219d8346ea5330ff2b",
+  "providerCiHead": "f728abcb052ec6243f1c994e1826763e70531d94",
+  "unsignedReleasePreflightRun": 49122773873,
+  "unsignedReleaseArtifact": 16679398624,
+  "hostCiRetryRun": 49123509684,
+  "exactHostPackageIntegration": "not-executed",
+  "physicalSmoke": "not-executed",
+  "note": "Exact unsigned package digest approved by maintainer; both cumulative CIs Green. No claim of physical smoke or exact Host/package integration execution. Manual workflow dispatch remains required.",
+  "hostGreenRun": 49125101321,
+  "hostGreenHead": "f868c15c6bd45a394ad0b8b6f3a75a19fc45ed13",
+  "approvalEvidence": "Maintainer explicitly approved publication of the exact code15 SHA256 in conversation on 2026-12-13."
+}

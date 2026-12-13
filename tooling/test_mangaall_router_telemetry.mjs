@@ -85,4 +85,39 @@ assert.equal(titleReceived.rejectedContainsNotPrefix,1);
 assert.equal(titleReceived.rejectedTokenOverlapOnly,1);
 assert.equal(titleReceived.rejectedNoUsableTitle,1);
 assert.equal(titleReceived.rejectedNoTokenOverlap,1);
+// Diagnostic title samples are separate from V1 results, and the router
+// derives the reason from the same predicate used for actual filtering.
+const sampleEvents=[];
+const sampleRouter=createMangaAllReading({webcomics:{async lookup(request){
+  if(request.observeTitleSample) {
+    await request.observeTitleSample({kind:"query",query:"Monster Hunter",page:1,variants:["Monster Hunter","Alias"]});
+    await request.observeTitleSample({kind:"candidate",page:1,rank:1,searchTitle:"Monster Legends",
+      detailTitle:null,searchFields:null,detailFields:null,detailOutcome:"NOT_QUERIED"},titleRows[3]);
+  }
+  return {items:titleRows,nextCursor:null};
+}}},["webcomics"],event=>sampleEvents.push(event));
+const sampleResult=await sampleRouter.lookup({titles:["Monster Hunter"],requestedLanguage:"en",titleSamples:true});
+assert.deepEqual(sampleResult,titleResult);
+const sampleRecords=sampleEvents.filter(x=>x.outcome==="title_sample");
+assert.equal(sampleRecords.length,2);
+assert.equal(sampleRecords[0].queryTitle,"Monster Hunter");
+assert.equal(sampleRecords[1].titleMatchReason,"rejectedTokenOverlapOnly");
+assert.equal(sampleRecords[1].searchTitle,"Monster Legends");
+sampleEvents.length=0;
+await sampleRouter.lookup({titles:["Monster Hunter"],requestedLanguage:"en"});
+assert.equal(sampleEvents.filter(x=>x.outcome==="title_sample").length,0);
+// Refusal metadata is not a raw route or a new attempt.
+for(const [source,operation,expected] of [
+  ["kagane","SEARCH","SEARCH"],["onisaga","CHAPTER_SELECTION","CHAPTER_SELECTION"],
+  ["kagane","CHAPTER_SELECTION",undefined],["webcomics","SEARCH",undefined],
+  ["onisaga","https://secret.test",undefined],
+]) {
+  const events=[];
+  const failing=createMangaAllReading({[source]:{async lookup(){
+    throw Object.assign(Error("MangaAll HTTP 403"),{httpStatus:403,sourceHttpOperation:operation});
+  }}},[source],event=>events.push(event));
+  const result=await failing.lookup({titles:["Example Work"],requestedLanguage:"en"});
+  assert.equal(result.lookupHttpStatus,403);
+  assert.equal(events.find(e=>e.outcome==="failed").sourceHttpOperation,expected);
+}
 console.log("MANGAALL_ROUTER_TELEMETRY=PASS");

@@ -9,6 +9,7 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     let error;
     try {await action()} catch(e){error=e}
     check(error && pattern.test(error.message),"expected rejection: "+pattern);
+    return error;
   }
   let calls=[],badPages=false,wrongLanguage=false,previewMore=false,detailFails=false,detailStatus=503,kaganeLang="pt-BR",kaganeMode="ok";
   const scopes=["en","pt-BR","pt","es"].map(language=>({language,streamId:"stream-"+language,editionId:"ed",readableUnits:1}));
@@ -90,7 +91,8 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
 
     detailFails=true;detailStatus=403;
     const deniedBefore=calls.length;
-    await rejects(()=>oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1}),/HTTP 403/);
+    const oniDenied=await rejects(()=>oni.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1}),/HTTP 403/);
+    check(oniDenied.sourceHttpOperation==="DETAIL","OniSaga failure records exact detail operation");
     check(calls.length===deniedBefore+2,"detail access refusal stops OniSaga lookup");
     const afterDenied=calls.length;
     await rejects(()=>oni.lookup({titles:["Fixture"],requestedLanguage:"en"}),/HTTP 403/);
@@ -133,7 +135,8 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
     check(partialKagane.items[0].detailOutcome==="DETAIL_FAILED"&&partialKagane.items[0].detailHttpStatus===503,"detail failure preserves search hit and status");
     kaganeMode="detail-denied";
     const kaganeDeniedBefore=calls.length;
-    await rejects(()=>kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1}),/HTTP 403/);
+    const kagDenied=await rejects(()=>kag.lookup({titles:["Fixture"],requestedLanguage:"pt-br",coverageEvidenceVersion:1}),/HTTP 403/);
+    check(kagDenied.sourceHttpOperation==="DETAIL","Kagane failure records exact detail operation");
     check(calls.length===kaganeDeniedBefore+2,"detail access refusal stops Kagane lookup");
     kaganeMode="unsafe-slug";
     await rejects(()=>kag.officialReaderTarget({binding:kb,providerChapterId:"kagane:series:book"}),/invalid API response/);
@@ -155,7 +158,8 @@ async function runFixtures({createOniSagaAdapter,createKaganeCatalogAdapter}) {
       "Kagane uses upstream default JXL page format");
     const readCallsBefore=calls.filter(c=>c.url.includes("/api/v2/books/book?intent=Read")).length;
     kaganeMode="read-denied";
-    await rejects(()=>kagReader.pages({binding:kb,providerChapterId:"kagane:series:book"}),/HTTP 403/);
+    const readerDenied=await rejects(()=>kagReader.pages({binding:kb,providerChapterId:"kagane:series:book"}),/HTTP 403/);
+    check(readerDenied.sourceHttpOperation==="READER_ACCESS","Kagane records reader access refusal");
     check(calls.filter(c=>c.url.includes("/api/v2/books/book?intent=Read")).length===readCallsBefore+1,
       "Kagane access refusal is terminal without retry");
     kaganeMode="ok";

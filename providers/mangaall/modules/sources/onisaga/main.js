@@ -72,12 +72,18 @@ function terminalHttpError(status) {
 
 export function createOniSagaAdapter(rpc = createOniSagaHttpTransport()) {
   let terminalStatus = null;
+  const operations = Object.freeze({
+    "catalog/browse": "SEARCH", "catalog/detail": "DETAIL",
+    "chapters/index": "INVENTORY", "chapters/select": "CHAPTER_SELECTION",
+    "reader/bootstrap": "READER_ACCESS",
+  });
   async function guardedRpc(route, input) {
     if (terminalStatus !== null) throw terminalHttpError(terminalStatus);
     try {
       return await rpc(route, input);
     } catch (error) {
       const status = responseStatus(error);
+      if (error instanceof Error && status !== null) error.sourceHttpOperation = operations[route];
       if (status === 301 || status === 403) terminalStatus = status;
       throw error;
     }

@@ -131,6 +131,16 @@ const LOOKUP_FAILURE_CODES = new Set([
   "CHALLENGE_BLOCKED", "HTTP_ERROR", "INVALID_RESPONSE", "UNCLASSIFIED_ERROR",
 ]);
 
+function failureOperation(source, error) {
+  const operation = error?.sourceHttpOperation;
+  const allowed = source === "kagane"
+    ? ["SEARCH", "DETAIL", "INVENTORY", "INTEGRITY", "READER_ACCESS"]
+    : source === "onisaga"
+      ? ["SEARCH", "DETAIL", "INVENTORY", "CHAPTER_SELECTION", "READER_ACCESS"]
+      : [];
+  return allowed.includes(operation) ? { sourceHttpOperation: operation } : {};
+}
+
 function classifyLookupFailure(error) {
   const upstreamCode = error?.lookupFailureCode;
   if (LOOKUP_FAILURE_CODES.has(upstreamCode)) {
@@ -345,7 +355,36 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
         try {
           const adapter = sourceAdapter(adapters, source);
           if (typeof adapter.lookup !== "function") throw new Error("MangaAll lookup unavailable");
-          const page = await adapter.lookup({ ...input, cursor });
+          const request = { ...input, cursor };
+          if (source === "webcomics" && input.titleSamples === true) {
+            request.observeTitleSample = async (sample, candidate) => {
+              // Keep the diagnostic channel separate from the candidate result.
+              // The router, not the source, computes the rejection category.
+              const event = { stage: "lookup", source, language, outcome: "title_sample",
+                sampleKind: sample.kind, samplePage: sample.page };
+              if (sample.kind === "query") {
+                event.queryTitle = sample.query;
+                const variants = [];
+                for (const title of sample.variants) {
+                  if (variants.concat(title).join(" | ").length > 384) break;
+                  variants.push(title);
+                }
+                event.titleVariants = variants.join(" | ") || null;
+                event.variantCount = sample.variants.length;
+              } else if (sample.kind === "candidate") {
+                event.sampleRank = sample.rank;
+                event.searchTitle = sample.searchTitle;
+                event.detailTitle = sample.detailTitle;
+                event.searchTitleFields = sample.searchFields;
+                event.detailTitleFields = sample.detailFields;
+                event.sampleDetailOutcome = sample.detailOutcome;
+                event.titleMatchReason = lookupTitleMatches(input.titles, candidate)
+                  ? "matched" : lookupTitleRejectionKind(input.titles, candidate);
+              } else return;
+              if (JSON.stringify(event).length <= 1000) await emit(event);
+            };
+          }
+          const page = await adapter.lookup(request);
           if (page?.lookupFailureCode) {
             const failure = new Error("MangaAll source lookup failed");
             failure.lookupFailureCode = page.lookupFailureCode;
@@ -411,6 +450,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
         } catch (error) {
           const failure = classifyLookupFailure(error);
           await emit({ stage: "lookup", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+          ...failureOperation(source, error),
             elapsedMs: Math.max(0, Date.now() - started) });
           return { source, failure: true, cursor, retried, error: failure };
         }
@@ -576,6 +616,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
       } catch (error) {
         const failure = classifyLookupFailure(error);
         await emit({ stage: "chapters", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+          ...failureOperation(source, error),
           elapsedMs: Math.max(0, Date.now() - started) });
         throw error;
       }
@@ -615,6 +656,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
       } catch (error) {
         const failure = classifyLookupFailure(error);
         await emit({ stage: "pages", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+          ...failureOperation(source, error),
           elapsedMs: Math.max(0, Date.now() - started) });
         throw error;
       }

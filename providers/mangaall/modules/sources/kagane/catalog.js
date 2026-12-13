@@ -95,6 +95,20 @@ export function createKaganeCatalogTransport(request = makeClient(ORIGIN, [
   };
 }
 export function createKaganeCatalogAdapter(api = createKaganeCatalogTransport(), { allowPages = false } = {}) {
+  const transport = api;
+  api = async (method, path, ...args) => {
+    try { return await transport(method, path, ...args); }
+    catch (error) {
+      if (error instanceof Error && Number.isInteger(error.httpStatus)) {
+        const operation = path === "/api/v2/search/series" ? "SEARCH" :
+          path.endsWith("/books/index") ? "INVENTORY" :
+          path === "/api/integrity" ? "INTEGRITY" :
+          /^\/api\/v2\/books\//.test(path) ? "READER_ACCESS" : "DETAIL";
+        error.sourceHttpOperation = operation;
+      }
+      throw error;
+    }
+  };
   async function detail(work) {
     const row = await api("GET","/api/v2/series/"+work);
     if (!safeText(row?.title,160) || (row.series_id != null && row.series_id !== work)) throw Error("MangaAll invalid API response");
