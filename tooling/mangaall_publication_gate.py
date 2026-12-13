@@ -14,18 +14,27 @@ from mangaall_code11_publication_gate import check_code11_publication
 from mangaall_code13_publication_gate import check_code13_publication
 from mangaall_code14_publication_gate import check_code14_publication
 from mangaall_code15_publication_gate import check_code15_publication
+from mangaall_code16_publication_gate import check_code16_publication
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def check_mangaall_publication(root, *, event, code9_approval="", code10_approval="", code10_sha="",
                               code11_approval="", code11_sha="", code13_approval="", code13_sha="",
-                              code14_approval="", code14_sha="", code15_approval="", code15_sha=""):
+                              code14_approval="", code14_sha="", code15_approval="", code15_sha="",
+                              code16_approval="", code16_sha=""):
     root = pathlib.Path(root)
     manifest = json.loads((root / "providers/mangaall/manifest.json").read_text(encoding="utf-8"))
     code = manifest.get("version", {}).get("code")
     if type(code) is not int:
         raise ValueError("MangaAll publication gate requires integer version code")
+    if code == 16:
+        if any((code9_approval, code10_approval, code10_sha, code11_approval, code11_sha,
+                code13_approval, code13_sha, code14_approval, code14_sha, code15_approval, code15_sha)):
+            raise ValueError("Earlier generation approvals cannot authorize code16")
+        return check_code16_publication(root, event, code16_approval, code16_sha)
+    if code16_approval or code16_sha:
+        raise ValueError("Code16 authorization cannot apply to other versions")
     if code == 15:
         if any((code9_approval, code10_approval, code10_sha, code11_approval, code11_sha,
                 code13_approval, code13_sha, code14_approval, code14_sha)):
@@ -77,5 +86,7 @@ if __name__ == "__main__":
         code14_sha=os.environ.get("MANGAALL_CODE14_APPROVED_SHA256", ""),
         code15_approval=os.environ.get("MANGAALL_CODE15_AUTHORIZATION", ""),
         code15_sha=os.environ.get("MANGAALL_CODE15_APPROVED_SHA256", ""),
+        code16_approval=os.environ.get("MANGAALL_CODE16_AUTHORIZATION", ""),
+        code16_sha=os.environ.get("MANGAALL_CODE16_APPROVED_SHA256", ""),
     )
     print("MANGAALL_PRE_SIGNATURE_RELEASE_GATE|outcome=" + state)
