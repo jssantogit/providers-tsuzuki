@@ -54,13 +54,36 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     ],pagination:{next:false}};
     if(route==="info"){
       matchedDetails.push(body.book_id);
-      return {book_id:body.book_id,name:"Café: Fixture",author:"Author"};
+      return {book_id:body.book_id,name:body.book_id===work?"Café: Fixture":"Other Fixture",author:"Author"};
     }
     throw Error("unexpected route");
   });
   const normalizedResult=await normalized.lookup({titles:["Another alias","Cafe Fixture"],requestedLanguage:"pt"});
-  check(matchedDetails.join(",")===work,"exact normalized aliases enrich only the matching work");
+  check(matchedDetails.join(",")===work+","+chapter,"exact normalized hit first, qualified edition excluded");
   check(normalizedResult.items[0].authors?.[0]==="Author"&&!normalizedResult.items[1].authors,"edition variants are not promoted to exact detail evidence");
+  const localizedCalls=[];
+  const localized=createWebcomicsAdapter(async(route,lang,body)=>{
+    localizedCalls.push({route,body});
+    if(route==="search")return {list:[
+      {book_id:work,name:"Localized name"},{book_id:paid,name:"Unrelated one"},
+      {book_id:chapter,name:"Unrelated two"},{book_id:"f".repeat(24),name:"Unrelated three"}
+    ],pagination:{next:false}};
+    if(route==="info")return body.book_id===work
+      ? {book_id:work,name:"Fixture",author:"Author"}
+      : {name:"Fixture",author:"Wrong work"};
+    if(route==="chapter/list")return {list:[
+      {chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}
+    ],pagination:{next:false}};
+    throw Error("unexpected route");
+  });
+  const localHits=await localized.lookup({titles:["Fixture"],requestedLanguage:"pt",coverageEvidenceVersion:1});
+  check(localHits.items[0].title==="Fixture"&&localHits.items[0].aliases[0]==="Localized name",
+    "localized row resolved only through exact native ID");
+  check(localHits.items[0].coverageOutcome==="OBSERVED","resolved localized work receives coverage");
+  check(localHits.items[1].detailOutcome==="DETAIL_FAILED"&&!localHits.items[1].aliases,
+    "missing ID cannot certify changed title");
+  check(localizedCalls.filter(x=>x.route==="info").length===2,"non-exact detail budget");
+  check(localizedCalls.filter(x=>x.route==="chapter/list").length===1,"only matching work receives coverage");
   let detailMode="missing-conflict";
   const corroborated=createWebcomicsAdapter(async(route,lang,body)=>{
     if(route==="search")return {list:[{book_id:work,name:"Fixture"}],pagination:{next:false}};
