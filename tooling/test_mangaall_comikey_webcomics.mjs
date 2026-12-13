@@ -4,7 +4,7 @@ import {pathToFileURL} from "node:url";
 const root=process.argv[2]??"providers/mangaall";
 const load=p=>import(pathToFileURL(path.join(root,p)).href);
 
-export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAdapter,parseComikeySearchHtml,parseComikeyDetailHtml}) {
+export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAdapter,parseComikeySearchHtml,parseComikeyDetailHtml,lookupTitleMatches}) {
   let count=0;
   const check=(v,msg)=>{assert.ok(v,msg);count++};
   const rejects=async(fn,pattern)=>{await assert.rejects(fn,pattern);count++};
@@ -82,8 +82,41 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   check(localHits.items[0].coverageOutcome==="OBSERVED","resolved localized work receives coverage");
   check(localHits.items[1].detailOutcome==="DETAIL_FAILED"&&!localHits.items[1].aliases,
     "missing ID cannot certify changed title");
-  check(localizedCalls.filter(x=>x.route==="info").length===2,"non-exact detail budget");
+  check(localizedCalls.filter(x=>x.route==="info").length===3,"bounded non-exact detail budget");
   check(localizedCalls.filter(x=>x.route==="chapter/list").length===1,"only matching work receives coverage");
+  const rankedDetails=[],rankedSamples=[];
+  const rankedIds=["1","2","3","4","5"].map(x=>x.repeat(24));
+  const rankedNames=new Map([
+    [rankedIds[0],"Lucky Romance"],
+    [rankedIds[1],"Friki Romance"],
+    [rankedIds[2],"Generic Romance"],
+    [rankedIds[3],"Kowloon Generic Romance Webtoon"],
+    [rankedIds[4],"Unrelated title"],
+  ]);
+  const ranked=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route==="search")return {list:rankedIds.map(book_id=>({book_id,name:rankedNames.get(book_id)})),
+      pagination:{next:false}};
+    if(route==="info"){
+      rankedDetails.push(body.book_id);
+      return {book_id:body.book_id,
+        name:body.book_id===rankedIds[3]?"Kowloon Generic Romance":rankedNames.get(body.book_id),
+        author:"Writer"};
+    }
+    throw Error("unexpected route");
+  });
+  const rankedResult=await ranked.lookup({titles:["Kowloon Generic Romance"],requestedLanguage:"en",
+    titleSamples:true,observeTitleSample:async sample=>rankedSamples.push(sample)});
+  const rankedTarget=rankedResult.items.find(x=>x.externalWorkId==="webcomics:"+rankedIds[3]);
+  check(rankedDetails[0]===rankedIds[3],
+    "full query-token overlap is inspected before higher-ranked partial overlaps");
+  check(rankedTarget?.title==="Kowloon Generic Romance"&&lookupTitleMatches(["Kowloon Generic Romance"],rankedTarget),
+    "verified detail can reveal the exact canonical title for a localized search row");
+  check(!lookupTitleMatches(["Kowloon Generic Romance"],{title:"Lucky Romance"}),
+    "token overlap remains inspection-only and never admits an unrelated candidate");
+  const rankedSample=rankedSamples.find(x=>x.rank===4);
+  check(rankedSample?.searchFields?.includes("query_relation=TOKEN_OVERLAP overlap=3/3")&&
+    rankedSample?.detailFields?.includes("book_id_identity=MATCHED"),
+    "bounded samples explain ranking evidence and native detail identity");
   const samples=[],sampleCalls=[];
   const sampled=createWebcomicsAdapter(async(route,lang,body)=>{
     sampleCalls.push({route,lang,body});
@@ -289,6 +322,7 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
 }
 const result=await runFixtures({
   ...(await load("modules/sources/webcomics/reading.js")),
+  ...(await load("modules/router.js")),
   ...(await load("modules/sources/comikey/catalog.js")),
   ...(await load("modules/sources/comikey/public-html.js")),
 });
