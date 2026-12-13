@@ -6,5 +6,14 @@
     "failed_run": 49096675404,
     "corrected_revision": "b492fefd3b8c95993d53921393d966cbea993704",
     "scope": "Activate OniSaga terminal refusal fixture without changing production access policy"
+  },
+  "release_preflight": {
+    "tested_development_commit": "25d6c20f585c162d6aebf088d63936f885e139de",
+    "tested_development_sha256": "eec46ffd8801410e289ce995fa0adffc3af3a876d97ddaa6611b993749f16de3",
+    "provider_green_run": 49097884566,
+    "host_green_run": 49100131658,
+    "requested_by_user": true,
+    "scope": "Build exact unsigned release candidate for independent review; no review lock, signing, main merge or publication yet. No repeated Host CI. Joint exact package test remains unexecuted.",
+    "prepared_revision": "8cc0031982920807196d1d81fb91f7c30e14a9fd"
   }
 }
