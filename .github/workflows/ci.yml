@@ -559,6 +559,43 @@ jobs:
         run: python3 -m unittest discover -s tooling -p 'test_mangaall_code15_publication_gate.py' -v
       - name: Code16 release authorization regression
         run: python3 -m unittest discover -s tooling -p 'test_mangaall_code16_publication_gate.py' -v
+      - name: Build code16 unsigned package for Host integration
+        id: code16_candidate
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from build_provider import build
+
+          root = Path.cwd()
+          manifest = json.loads((root / "providers/mangaall/manifest.json").read_text())
+          version = manifest.get("version", {})
+          if manifest.get("id") != "app.tsuzuki.mangaall" or version.get("code") != 16:
+              print("ready=false", file=open(os.environ["GITHUB_OUTPUT"], "a"))
+              print("CODE16_PREFLIGHT=SKIPPED_NOT_CODE16")
+          elif manifest.get("publication") == "development":
+              print("ready=false", file=open(os.environ["GITHUB_OUTPUT"], "a"))
+              print("CODE16_PREFLIGHT=SKIPPED_DEVELOPMENT_MANIFEST")
+          else:
+              if version != {"name": "0.7.3", "code": 16} or manifest.get("publication") != "release":
+                  raise SystemExit("Code16 release preflight requires exact 0.7.3/code16 release manifest")
+              output = root / "dist/providers/app.tsuzuki.mangaall-16.tsz"
+              output.parent.mkdir(parents=True, exist_ok=True)
+              build(root / "providers/mangaall", output)
+              digest = hashlib.sha256(output.read_bytes()).hexdigest()
+              print("ready=true", file=open(os.environ["GITHUB_OUTPUT"], "a"))
+              print(f"CODE16_UNSIGNED_RELEASE_PREFLIGHT_SHA256={digest}")
+          PY
+      - name: Retain code16 unsigned package for Host integration
+        if: steps.code16_candidate.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code16-UNSIGNED-RELEASE-PREFLIGHT
+          path: dist/providers/app.tsuzuki.mangaall-16.tsz
+          if-no-files-found: error
+          retention-days: 7
       - name: Retain unsigned candidate for review only
         uses: actions/upload-artifact@v4
         with:
