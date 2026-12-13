@@ -137,7 +137,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
         (data.pagination.next&&!data.list.length)) throw Error("MangaAll invalid API response");
     const seen=new Set(),items=[];
     let details=0,previews=0,nonExactDetails=0,samples=0;
-    const MAX_DETAIL_ENRICHMENTS=4,MAX_NON_EXACT_DETAIL_ENRICHMENTS=3;
+    const MAX_DETAIL_ENRICHMENTS=3,MAX_NON_EXACT_DETAIL_ENRICHMENTS=3;
     // Search can return localized names. Enrich a bounded number of non-exact
     // results to discover source-attested names; never treat search rank as identity.
     const ordered=data.list.map((row,index)=>{
