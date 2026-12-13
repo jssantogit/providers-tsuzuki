@@ -131,6 +131,16 @@ const LOOKUP_FAILURE_CODES = new Set([
   "CHALLENGE_BLOCKED", "HTTP_ERROR", "INVALID_RESPONSE", "UNCLASSIFIED_ERROR",
 ]);
 
+function failureOperation(source, error) {
+  const operation = error?.sourceHttpOperation;
+  const allowed = source === "kagane"
+    ? ["SEARCH", "DETAIL", "INVENTORY", "INTEGRITY", "READER_ACCESS"]
+    : source === "onisaga"
+      ? ["SEARCH", "DETAIL", "INVENTORY", "CHAPTER_SELECTION", "READER_ACCESS"]
+      : [];
+  return allowed.includes(operation) ? { sourceHttpOperation: operation } : {};
+}
+
 function classifyLookupFailure(error) {
   const upstreamCode = error?.lookupFailureCode;
   if (LOOKUP_FAILURE_CODES.has(upstreamCode)) {
@@ -440,6 +450,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
         } catch (error) {
           const failure = classifyLookupFailure(error);
           await emit({ stage: "lookup", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+          ...failureOperation(source, error),
             elapsedMs: Math.max(0, Date.now() - started) });
           return { source, failure: true, cursor, retried, error: failure };
         }
@@ -605,6 +616,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
       } catch (error) {
         const failure = classifyLookupFailure(error);
         await emit({ stage: "chapters", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+          ...failureOperation(source, error),
           elapsedMs: Math.max(0, Date.now() - started) });
         throw error;
       }
@@ -644,6 +656,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
       } catch (error) {
         const failure = classifyLookupFailure(error);
         await emit({ stage: "pages", source, language, outcome: "failed", code: failure.code, httpStatus: failure.status,
+          ...failureOperation(source, error),
           elapsedMs: Math.max(0, Date.now() - started) });
         throw error;
       }
