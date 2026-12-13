@@ -481,3 +481,12 @@ jobs:
           path: ${{ runner.temp }}/code14.tsz
           if-no-files-found: error
           retention-days: 7
+      - name: Derive exact unsigned release for review
+        run: python3 tooling/prepare_mangaall_code14_release.py "$RUNNER_TEMP/code14.tsz" "$RUNNER_TEMP/code14-release.tsz"
+      - name: Retain unsigned release for review only
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code14-UNSIGNED-RELEASE-PREFLIGHT
+          path: ${{ runner.temp }}/code14-release.tsz
+          if-no-files-found: error
+          retention-days: 7
