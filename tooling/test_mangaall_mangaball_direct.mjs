@@ -45,7 +45,7 @@ delete globalThis.tsuzuki;
 const originCalls=[];
 globalThis.tsuzuki={http:{async request(method,url,headers){
   originCalls.push({method,url,headers:JSON.parse(headers)});
-  const data=url.endsWith("/search-advanced")
+  const data=new URL(url).pathname.endsWith("/search-advanced")
     ? {code:200,data:[{id:"work",name:"Fixture"}],pagination:{page:1,total_pages:1}}
     : {code:200,data:{id:"work",name:"Fixture",author:[{name:"Writer"}]}};
   return JSON.stringify({statusCode:200,body:JSON.stringify(data)});
