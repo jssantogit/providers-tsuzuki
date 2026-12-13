@@ -11,5 +11,7 @@
   "hostCiRetryRun": 49123509684,
   "exactHostPackageIntegration": "not-executed",
   "physicalSmoke": "not-executed",
-  "note": "Digest from successful exact unsigned package build log, not the outer Actions artifact ZIP. No approval lock, signature, merge or publication authorized by this record. Host retry and explicit maintainer review remain pending."
+  "note": "Provider digest from successful exact unsigned package build log, not the outer Actions artifact ZIP. Host full CI Green. Explicit maintainer approval of this digest is still pending; no signature, merge or publication authorized by this record.",
+  "hostGreenRun": 49125101321,
+  "hostGreenHead": "f868c15c6bd45a394ad0b8b6f3a75a19fc45ed13"
 }
