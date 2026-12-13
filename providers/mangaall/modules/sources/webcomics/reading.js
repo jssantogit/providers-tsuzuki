@@ -96,6 +96,29 @@ function sampleFields(row) {
   }
   return fields.join("; ")||null;
 }
+function appendSampleField(fields,entry) {
+  return (entry+(fields?"; "+fields:"")).slice(0,160);
+}
+function titleTokens(value) {
+  return typeof value==="string"
+    ? value.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+    : [];
+}
+// Similarity is used ONLY to spend the bounded detail-inspection budget.
+// It never changes the router's exact-title/explicit-edition admission rule.
+function queryOverlap(query,title) {
+  const wanted=[...new Set(titleTokens(query))];
+  const found=new Set(titleTokens(title));
+  const matched=wanted.filter(token=>found.has(token)).length;
+  return {matched,total:wanted.length,coverage:wanted.length?matched/wanted.length:0,
+    precision:found.size?matched/found.size:0};
+}
+function queryRelation(query,title,score) {
+  if(exactLookupTitleMatches([query],title))return "EXACT";
+  if(lookupTitleMatches([query],{title}))return "QUALIFIED";
+  return score.matched?"TOKEN_OVERLAP":"NO_OVERLAP";
+}
 
 export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
   async function lookup(input) {
@@ -114,26 +137,40 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
         (data.pagination.next&&!data.list.length)) throw Error("MangaAll invalid API response");
     const seen=new Set(),items=[];
     let details=0,previews=0,nonExactDetails=0,samples=0;
+    const MAX_DETAIL_ENRICHMENTS=4,MAX_NON_EXACT_DETAIL_ENRICHMENTS=3;
     // Search can return localized names. Enrich a bounded number of non-exact
     // results to discover source-attested names; never treat search rank as identity.
-    const ordered=[...data.list].sort((a,b)=>Number(exactLookupTitleMatches(input.titles,b?.name))-
-      Number(exactLookupTitleMatches(input.titles,a?.name)));
-    for(const row of ordered) {
+    const ordered=data.list.map((row,index)=>{
+      const exact=exactLookupTitleMatches(input.titles,row?.name);
+      const qualifiedEdition=!exact&&lookupTitleMatches(input.titles,{title:row?.name});
+      const overlap=queryOverlap(word,row?.name);
+      return {row,index,exact,qualifiedEdition,overlap};
+    }).sort((a,b)=>Number(b.exact)-Number(a.exact)||
+      b.overlap.coverage-a.overlap.coverage||b.overlap.precision-a.overlap.precision||a.index-b.index);
+    for(const entry of ordered) {
+      const row=entry.row;
       const work=id(row?.book_id),title=safeText(row?.name,160);
       if (!title||seen.has(work)) throw Error("MangaAll invalid API response");
       seen.add(work);
       const item={externalWorkId:SOURCE+":"+work,title,language:null};
       const rank=data.list.indexOf(row)+1;
       let detailSample=null,detailFields=null;
-      const exact=exactLookupTitleMatches(input.titles,title);
-      const qualifiedEdition=!exact&&lookupTitleMatches(input.titles,item);
-      if(details<3&&(exact||(!qualifiedEdition&&nonExactDetails<2))) {
+      const exact=entry.exact;
+      const qualifiedEdition=entry.qualifiedEdition;
+      const relation=queryRelation(word,title,entry.overlap);
+      if(details<MAX_DETAIL_ENRICHMENTS&&
+          (exact||(!qualifiedEdition&&nonExactDetails<MAX_NON_EXACT_DETAIL_ENRICHMENTS))) {
         details++;
         if(!exact)nonExactDetails++;
         try {
           const info=await api("info",facet,{book_id:work});
           const detailName=typeof info?.name==="string"?info.name.trim():"";
-          if(sampling){detailSample=sampleText(info?.name);detailFields=sampleFields(info);}
+          const detailIdentity=info?.book_id==null?"MISSING":
+            info.book_id===work?"MATCHED":"MISMATCHED";
+          if(sampling){
+            detailSample=sampleText(info?.name);
+            detailFields=appendSampleField(sampleFields(info),"book_id_identity="+detailIdentity);
+          }
           // Missing response identity cannot corroborate a different title.
           // Do not manufacture an alias or truncate a creator into evidence.
           if(!detailName||detailName.length>160||(info.book_id!=null&&info.book_id!==work)||
@@ -156,10 +193,12 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
             item.detailHttpStatus=error.httpStatus;
         }
       }
-      if(sampling&&samples<3&&(rank<=2||item.detailOutcome)) {
+      if(sampling&&samples<9&&(rank<=5||item.detailOutcome)) {
         samples++;
+        const searchFields=appendSampleField(sampleFields(row),
+          "query_relation="+relation+" overlap="+entry.overlap.matched+"/"+entry.overlap.total);
         await input.observeTitleSample({kind:"candidate",page,rank,searchTitle:sampleText(row?.name),
-          detailTitle:detailSample,searchFields:sampleFields(row),detailFields,
+          detailTitle:detailSample,searchFields,detailFields,
           detailOutcome:item.detailOutcome??"NOT_QUERIED"},item);
       }
       if(input.coverageEvidenceVersion===1&&previews<2&&
