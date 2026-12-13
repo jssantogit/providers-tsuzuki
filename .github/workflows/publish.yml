@@ -87,6 +87,7 @@ jobs:
           node tooling/test_mangafire.mjs
           python3 tooling/check_repository.py
           python3 -m unittest discover -s tooling -p 'test_mangaall_code16_publication_gate.py' -v
+          python3 -m unittest discover -s tooling -p 'test_verify_code16_ci.py' -v
       - name: Verify existing signed repository snapshot
         run: node tooling/verify_index.mjs
       - name: Build Provider artifacts

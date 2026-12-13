@@ -638,6 +638,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tooling -p 'test_build_provider_manifest.py' -v
           python3 -m unittest discover -s tooling -p 'test_mangaall_code16_publication_gate.py' -v
+          python3 -m unittest discover -s tooling -p 'test_verify_code16_ci.py' -v
       - name: Retain exact unsigned package for independent Host integration
         uses: actions/upload-artifact@v4
         with:
