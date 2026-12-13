@@ -122,6 +122,9 @@ jobs:
           MANGAALL_CODE16_AUTHORIZATION: ${{ inputs.mangaall_code16_authorization || '' }}
           MANGAALL_CODE16_APPROVED_SHA256: ${{ inputs.mangaall_code16_sha256 || '' }}
         run: python3 tooling/mangaall_publication_gate.py
+      - name: Verify recorded code16 CI evidence against GitHub
+        if: inputs.mangaall_code16_authorization == 'PUBLISH_MANGAALL_CODE16'
+        run: python3 tooling/verify_code16_ci.py
       - name: Prepare stable one-link repository bootstrap
         run: node tooling/build_enrollment.mjs
       - name: Plan atomic signed publication
