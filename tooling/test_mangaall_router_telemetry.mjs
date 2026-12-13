@@ -85,4 +85,25 @@ assert.equal(titleReceived.rejectedContainsNotPrefix,1);
 assert.equal(titleReceived.rejectedTokenOverlapOnly,1);
 assert.equal(titleReceived.rejectedNoUsableTitle,1);
 assert.equal(titleReceived.rejectedNoTokenOverlap,1);
+// Diagnostic title samples are separate from V1 results, and the router
+// derives the reason from the same predicate used for actual filtering.
+const sampleEvents=[];
+const sampleRouter=createMangaAllReading({webcomics:{async lookup(request){
+  if(request.observeTitleSample) {
+    await request.observeTitleSample({kind:"query",query:"Monster Hunter",page:1,variants:["Monster Hunter","Alias"]});
+    await request.observeTitleSample({kind:"candidate",page:1,rank:1,searchTitle:"Monster Legends",
+      detailTitle:null,searchFields:null,detailFields:null,detailOutcome:"NOT_QUERIED"},titleRows[3]);
+  }
+  return {items:titleRows,nextCursor:null};
+}}},["webcomics"],event=>sampleEvents.push(event));
+const sampleResult=await sampleRouter.lookup({titles:["Monster Hunter"],requestedLanguage:"en",titleSamples:true});
+assert.deepEqual(sampleResult,titleResult);
+const sampleRecords=sampleEvents.filter(x=>x.outcome==="title_sample");
+assert.equal(sampleRecords.length,2);
+assert.equal(sampleRecords[0].queryTitle,"Monster Hunter");
+assert.equal(sampleRecords[1].titleMatchReason,"rejectedTokenOverlapOnly");
+assert.equal(sampleRecords[1].searchTitle,"Monster Legends");
+sampleEvents.length=0;
+await sampleRouter.lookup({titles:["Monster Hunter"],requestedLanguage:"en"});
+assert.equal(sampleEvents.filter(x=>x.outcome==="title_sample").length,0);
 console.log("MANGAALL_ROUTER_TELEMETRY=PASS");
