@@ -97,7 +97,8 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
       seen.add(work);
       const item={externalWorkId:SOURCE+":"+work,title,language:null};
       const exact=exactLookupTitleMatches(input.titles,title);
-      if(details<3&&(exact||nonExactDetails<2)) {
+      const qualifiedEdition=!exact&&lookupTitleMatches(input.titles,item);
+      if(details<3&&(exact||(!qualifiedEdition&&nonExactDetails<2))) {
         details++;
         if(!exact)nonExactDetails++;
         try {
@@ -125,7 +126,7 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
             item.detailHttpStatus=error.httpStatus;
         }
       }
-      if(input.coverageEvidenceVersion===1&&previews<2&&item.authors?.length&&
+      if(input.coverageEvidenceVersion===1&&previews<2&&
           lookupTitleMatches(input.titles,item)&&
           ["VERIFIED_WITH_ALIASES","VERIFIED_NO_ALIASES"].includes(item.detailOutcome)) {
         previews++;
