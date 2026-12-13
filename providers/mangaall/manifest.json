@@ -3,7 +3,7 @@
   "id": "app.tsuzuki.mangaall",
   "name": "MangaAll",
   "version": {
-    "name": "0.7.1-dev",
+    "name": "0.7.1",
     "code": 14
   },
   "minHostApi": 2,
@@ -73,5 +73,5 @@
     "es"
   ],
   "settings": [],
-  "publication": "development"
+  "publication": "release"
 }
