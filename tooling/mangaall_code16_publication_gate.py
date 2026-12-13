@@ -99,6 +99,8 @@ def check_code16_publication(root, event, authorization, approved_sha):
     if not lock.is_file():
         raise ValueError("Code16 independently reviewed artifact lock missing or mismatched")
     approval = read(lock)
+    if not isinstance(approval, dict):
+        raise ValueError("Code16 independently reviewed artifact lock must be an object")
     expected_lock = {
         "reviewStatus": "approved",
         "versionCode": 16,

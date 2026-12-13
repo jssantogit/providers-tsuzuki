@@ -68,7 +68,7 @@ def check_mangaall_publication(root, *, event, code9_approval="", code10_approva
     if code10_approval or code10_sha:
         raise ValueError("Code10 authorization cannot apply to historical code9")
     if code > 10:
-        raise ValueError("Code11+ requires a separately reviewed release gate")
+        raise ValueError("Code17+ requires a separately reviewed release gate")
     return check_code9_publication(root, event, code9_approval)
 
 
