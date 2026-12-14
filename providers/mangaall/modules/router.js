@@ -8,7 +8,7 @@
  */
 const SOURCE_IDS = Object.freeze(["mangadex", "mangadot", "mangafire"]);
 export const EXPERIMENTAL_SOURCE_IDS = Object.freeze([...SOURCE_IDS, "comick", "mangaball", "atsumaru", "kagane", "onisaga"]);
-const KNOWN_SOURCE_IDS = Object.freeze([...EXPERIMENTAL_SOURCE_IDS, "webcomics"]);
+const KNOWN_SOURCE_IDS = Object.freeze([...EXPERIMENTAL_SOURCE_IDS, "webcomics", "webtoon"]);
 export function validateSourceOrder(sources) {
   if (!Array.isArray(sources) || sources.length === 0 ||
       new Set(sources).size !== sources.length ||
@@ -56,6 +56,7 @@ const SOURCE_LANGUAGES = Object.freeze({
   kagane: new Set(["en", "pt-br", "pt", "es"]),
   onisaga: new Set(["en", "pt-br", "pt", "es"]),
   webcomics: new Set(["en", "pt", "es"]),
+  webtoon: new Set(["en", "es"]),
 });
 
 // Ranked search hits are hints, never proof of work identity. Token
