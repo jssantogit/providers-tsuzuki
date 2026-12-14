@@ -56,6 +56,27 @@ export async function runWebtoonFixtures(assert,createWebtoonAdapter,createManga
   mode="foreign";await rejects(()=>web.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/invalid API response/);
   mode="wrong-episode";await rejects(()=>web.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/invalid API response/);
   mode="wrong-work";await rejects(()=>web.chapters({binding}),/invalid API response/);
+  const longCalls=[];
+  const long=createWebtoonAdapter(async url=>{
+    longCalls.push(url);
+    if(url.includes("/list?")){
+      const page=Number(/[?&]page=(\d+)/.exec(url)[1]),first=(page-1)*10+1;
+      const items=Array.from({length:Math.max(0,Math.min(10,416-first))},(_,i)=>entry("en",first+i,"Episode "+(first+i)));
+      return meta(listUrl("en"))+"<ul>"+items.join("")+"</ul>"+
+        (page<42?'<a class="pg_next" href="'+listUrl("en",page+1).replaceAll("&","&amp;")+'">Next</a>':"");
+    }
+    if(url.includes("/viewer?"))return meta(viewer("en",415))+'<div id="_imageList"><img data-url="'+cdn+'/panel.jpg"></div>';
+    throw Error("unexpected URL");
+  });
+  check((await long.pages({binding,providerChapterId:binding.externalWorkId+":415"})).pages.length===1,
+    "late episode in a 415-episode work resolves through actual public row");
+  check(longCalls.length===3&&longCalls[1].endsWith("page=42"),"long series membership uses bounded page hint");
+  const missingMarkup=createWebtoonAdapter(async()=>meta(listUrl("en"))+"<h1>Fixture</h1>");
+  await rejects(()=>missingMarkup.chapters({binding}),/invalid API response/);
+  const lockedViewer=createWebtoonAdapter(async url=>url.includes("/list?")
+    ?meta(listUrl("en"))+"<ul>"+entry("en",3,"Episode 2")+"</ul>"
+    :meta(viewer("en",3))+'<div id="_imageList" data-access="paid"><img data-url="'+cdn+'/panel.jpg"></div>');
+  await rejects(()=>lockedViewer.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/public viewer unavailable/);
   return checks;
 }
 const count=await runWebtoonFixtures(assert,createWebtoonAdapter,createMangaAllReading);
