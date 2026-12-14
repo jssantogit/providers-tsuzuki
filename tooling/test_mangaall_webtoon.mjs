@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { createWebtoonAdapter } from "../providers/mangaall/modules/sources/webtoon/reading.js";
-import { createMangaAllReading } from "../providers/mangaall/modules/router.js";
+import path from "node:path";
+import {pathToFileURL} from "node:url";
+const root=path.resolve(process.argv[2]??"providers/mangaall");
+const {createWebtoonAdapter}=await import(pathToFileURL(path.join(root,"modules/sources/webtoon/reading.js")).href);
+const {createMangaAllReading}=await import(pathToFileURL(path.join(root,"modules/router.js")).href);
 
 export async function runWebtoonFixtures(assert,createWebtoonAdapter,createMangaAllReading){
   let checks=0;
