@@ -98,6 +98,7 @@ class SignedPackageManifestCompatibilityTest(unittest.TestCase):
             }
             source = root / "manifest.json"
             root.joinpath("main.js").write_text("export default {};", encoding="utf8")
+            source.write_text(json.dumps(manifest), encoding="utf8")
             output = root / "test.tsz"
             build(root, output)
             with zipfile.ZipFile(output) as bundle:
