@@ -63,6 +63,14 @@ on:
         description: 'Exact independently reviewed code17 RELEASE artifact SHA256'
         required: false
         type: string
+      mangaall_code18_authorization:
+        description: 'Reviewed MangaAll 0.7.5/code18 RELEASE only: PUBLISH_MANGAALL_CODE18'
+        required: false
+        type: string
+      mangaall_code18_sha256:
+        description: 'Exact independently reviewed code18 RELEASE artifact SHA256'
+        required: false
+        type: string
   push:
     branches:
       - main
@@ -98,6 +106,8 @@ jobs:
           python3 -m unittest discover -s tooling -p 'test_verify_code16_ci.py' -v
           python3 -m unittest discover -s tooling -p 'test_mangaall_code17_publication_gate.py' -v
           python3 -m unittest discover -s tooling -p 'test_verify_code17_ci.py' -v
+          python3 -m unittest discover -s tooling -p 'test_mangaall_code18_publication_gate.py' -v
+          python3 -m unittest discover -s tooling -p 'test_verify_code18_ci.py' -v
       - name: Verify existing signed repository snapshot
         run: node tooling/verify_index.mjs
       - name: Build Provider artifacts
@@ -134,6 +144,8 @@ jobs:
           MANGAALL_CODE16_APPROVED_SHA256: ${{ inputs.mangaall_code16_sha256 || '' }}
           MANGAALL_CODE17_AUTHORIZATION: ${{ inputs.mangaall_code17_authorization || '' }}
           MANGAALL_CODE17_APPROVED_SHA256: ${{ inputs.mangaall_code17_sha256 || '' }}
+          MANGAALL_CODE18_AUTHORIZATION: ${{ inputs.mangaall_code18_authorization || '' }}
+          MANGAALL_CODE18_APPROVED_SHA256: ${{ inputs.mangaall_code18_sha256 || '' }}
         run: python3 tooling/mangaall_publication_gate.py
       - name: Verify recorded code16 CI evidence against GitHub
         if: inputs.mangaall_code16_authorization == 'PUBLISH_MANGAALL_CODE16'
@@ -141,6 +153,11 @@ jobs:
       - name: Verify recorded code17 CI evidence against GitHub
         if: inputs.mangaall_code17_authorization == 'PUBLISH_MANGAALL_CODE17'
         run: python3 tooling/verify_code17_ci.py
+      - name: Verify recorded code18 CI evidence against GitHub
+        if: inputs.mangaall_code18_authorization == 'PUBLISH_MANGAALL_CODE18'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tooling/verify_code18_ci.py
       - name: Prepare stable one-link repository bootstrap
         run: node tooling/build_enrollment.mjs
       - name: Plan atomic signed publication
