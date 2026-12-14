@@ -36,13 +36,13 @@ def build(provider_dir: pathlib.Path, output: pathlib.Path):
     # Preserve historical package bytes and V1 compatibility for every older provider.
     carries_publication = (
         manifest.get("id") == "app.tsuzuki.mangaall"
-        and manifest.get("version", {}).get("code") == 16
+        and manifest.get("version", {}).get("code") in (16, 17)
     )
     if carries_publication and (
         manifest.get("minHostApi", 0) < 2
         or manifest.get("publication") not in {"development", "release"}
     ):
-        raise SystemExit("Code16 requires Host API2 and explicit publication state")
+        raise SystemExit("Code16/17 requires Host API2 and explicit publication state")
     if len(files) > MAX_ENTRIES:
         raise SystemExit("Provider package contains too many files")
 
