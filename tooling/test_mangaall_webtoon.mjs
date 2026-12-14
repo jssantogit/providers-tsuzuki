@@ -5,7 +5,7 @@ const root=path.resolve(process.argv[2]??"providers/mangaall");
 const {createWebtoonAdapter}=await import(pathToFileURL(path.join(root,"modules/sources/webtoon/reading.js")).href);
 const {createMangaAllReading}=await import(pathToFileURL(path.join(root,"modules/router.js")).href);
 
-export async function runWebtoonFixtures(assert,createWebtoonAdapter,createMangaAllReading){
+export async function runWebtoonFixtures(assert,createWebtoonAdapter,createMangaAllReading,entrypoint=null){
   let checks=0;
   const check=(value,message)=>{assert.ok(value,message);checks++;};
   const rejects=async(fn,pattern)=>{await assert.rejects(fn,pattern);checks++;};
@@ -80,7 +80,34 @@ export async function runWebtoonFixtures(assert,createWebtoonAdapter,createManga
     ?meta(listUrl("en"))+"<ul>"+entry("en",3,"Episode 2")+"</ul>"
     :meta(viewer("en",3))+'<div id="_imageList" data-access="paid"><img data-url="'+cdn+'/panel.jpg"></div>');
   await rejects(()=>lockedViewer.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/public viewer unavailable/);
+  if(entrypoint){
+    mode="ok";
+    const wire=[];
+    globalThis.tsuzuki={
+      log:{info:()=>{}},
+      http:{request:async(method,url,headers,body)=>{
+        if(!url.startsWith(host+"/"))return JSON.stringify({statusCode:403,body:""});
+        wire.push({method,url,headers,body});
+        check(method==="GET"&&body===null,"actual Host HTTP GET contract");
+        check(JSON.parse(headers).Accept==="text/html","actual transport MIME");
+        return JSON.stringify({statusCode:200,body:await get(url)});
+      }}
+    };
+    try{
+      const lookup=await entrypoint.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1,editorialEvidenceVersion:1});
+      const candidate=lookup.items.find(i=>i.externalWorkId===binding.externalWorkId);
+      check(candidate?.authors?.[0]==="Writer"&&candidate.coverageObservedCount===1,"actual entrypoint publishes Webtoon candidate");
+      const inv=await entrypoint.chapters({binding});
+      check(inv.items.length===1&&inv.nextCursor==="2","actual entrypoint public inventory");
+      const result=await entrypoint.pages({binding,providerChapterId:inv.items[0].providerChapterId});
+      check(result.type==="page_list"&&result.pages.length===2,"actual entrypoint native reader envelope");
+      const before=wire.length;
+      await rejects(()=>entrypoint.chapters({binding:{...binding,facetId:"pt-br"}}),/unsupported language/);
+      check(wire.length===before,"unsupported facet never reaches network");
+    }finally{delete globalThis.tsuzuki;}
+  }
   return checks;
 }
-const count=await runWebtoonFixtures(assert,createWebtoonAdapter,createMangaAllReading);
+const {default:pkg}=await import(pathToFileURL(path.join(root,"main.js")).href);
+const count=await runWebtoonFixtures(assert,createWebtoonAdapter,createMangaAllReading,pkg.reading);
 console.log("WEBTOON_FIXTURES="+count);
