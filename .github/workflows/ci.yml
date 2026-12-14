@@ -713,6 +713,7 @@ jobs:
           npm run test:mangaall-expansion
           sha256sum "$RUNNER_TEMP/code17.tsz" | cut -d' ' -f1 > "$RUNNER_TEMP/code17.sha256"
           echo "CODE17_UNSIGNED_PACKAGE_SHA256=$(cat "$RUNNER_TEMP/code17.sha256")" >> "$GITHUB_STEP_SUMMARY"
+      # The new generation remains fail-closed until its exact SHA and CI heads are approved.
       - name: Verify manifest and historical release gates
         run: |
           python3 -m unittest discover -s tooling -p 'test_build_provider_manifest.py' -v
