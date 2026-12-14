@@ -19,8 +19,8 @@ PRIOR_SHA = "fa455f7bf8c04eafb3a59e18111188cd6dcf8c754cff72c0571489e8bc14d8fb"
 APPROVAL = "PUBLISH_MANGAALL_CODE17"
 REVIEW_FILE = "review/mangaall-code17/approved-artifact.json"
 VERSION = {"name": "0.7.4", "code": 17}
-HEX = re.compile(r"[0-9a-f]{64}\\Z")
-GIT_SHA = re.compile(r"[0-9a-f]{40}\\Z")
+HEX = re.compile(r"[0-9a-f]{64}\Z")
+GIT_SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 EXPECTED_MANIFEST = json.loads(r'''{"manifestVersion":1,"id":"app.tsuzuki.mangaall","name":"MangaAll","version":{"name":"0.7.4","code":17},"minHostApi":2,"entrypoint":"main.js","capabilities":[{"id":"reading.lookup","version":1},{"id":"reading.chapters","version":1},{"id":"reading.pages","version":1}],"permissions":{"network":{"origins":["https://api.mangadex.org","https://uploads.mangadex.org","https://*.mangadex.network","https://mangadot.net","https://mangafire.to","https://*.mangafire.to","https://mfcdn.cc","https://*.mfcdn.cc","https://mfcdn.nl","https://*.mfcdn.nl","https://mfcdn1.xyz","https://*.mfcdn1.xyz","https://mfcdn2.xyz","https://*.mfcdn2.xyz","https://mfcdn3.xyz","https://*.mfcdn3.xyz","https://mangaball.net","https://*.poke-black-and-white.net","https://*.red-and-blue.net","https://atsu.moe","https://cdn.atsu.moe","https://official-website-api.webcomicsapp.com","https://*.mangaina.com","https://www.webtoons.com","https://webtoon-phinf.pstatic.net","https://webtoon-image-phinf.pstatic.net","https://swebtoon-phinf.pstatic.net"],"localNetwork":false},"browser":{"origins":[]},"storage":{"enabled":false},"secrets":[],"mangaAllChapterSnapshot":{"enabled":true}},"contentLanguages":["en","pt-br","pt","es"],"settings":[],"publication":"release"}''')
 
