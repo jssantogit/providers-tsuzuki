@@ -15,6 +15,7 @@ from mangaall_code13_publication_gate import check_code13_publication
 from mangaall_code14_publication_gate import check_code14_publication
 from mangaall_code15_publication_gate import check_code15_publication
 from mangaall_code16_publication_gate import check_code16_publication
+from mangaall_code17_publication_gate import check_code17_publication
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -22,12 +23,20 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def check_mangaall_publication(root, *, event, code9_approval="", code10_approval="", code10_sha="",
                               code11_approval="", code11_sha="", code13_approval="", code13_sha="",
                               code14_approval="", code14_sha="", code15_approval="", code15_sha="",
-                              code16_approval="", code16_sha=""):
+                              code16_approval="", code16_sha="", code17_approval="", code17_sha=""):
     root = pathlib.Path(root)
     manifest = json.loads((root / "providers/mangaall/manifest.json").read_text(encoding="utf-8"))
     code = manifest.get("version", {}).get("code")
     if type(code) is not int:
         raise ValueError("MangaAll publication gate requires integer version code")
+    if code == 17:
+        if any((code9_approval, code10_approval, code10_sha, code11_approval, code11_sha,
+                code13_approval, code13_sha, code14_approval, code14_sha, code15_approval, code15_sha,
+                code16_approval, code16_sha)):
+            raise ValueError("Earlier generation approvals cannot authorize code17")
+        return check_code17_publication(root, event, code17_approval, code17_sha)
+    if code17_approval or code17_sha:
+        raise ValueError("Code17 authorization cannot apply to other versions")
     if code == 16:
         if any((code9_approval, code10_approval, code10_sha, code11_approval, code11_sha,
                 code13_approval, code13_sha, code14_approval, code14_sha, code15_approval, code15_sha)):
@@ -68,7 +77,7 @@ def check_mangaall_publication(root, *, event, code9_approval="", code10_approva
     if code10_approval or code10_sha:
         raise ValueError("Code10 authorization cannot apply to historical code9")
     if code > 10:
-        raise ValueError("Code17+ requires a separately reviewed release gate")
+        raise ValueError("Newer MangaAll version requires a separately reviewed release gate")
     return check_code9_publication(root, event, code9_approval)
 
 
@@ -88,5 +97,7 @@ if __name__ == "__main__":
         code15_sha=os.environ.get("MANGAALL_CODE15_APPROVED_SHA256", ""),
         code16_approval=os.environ.get("MANGAALL_CODE16_AUTHORIZATION", ""),
         code16_sha=os.environ.get("MANGAALL_CODE16_APPROVED_SHA256", ""),
+        code17_approval=os.environ.get("MANGAALL_CODE17_AUTHORIZATION", ""),
+        code17_sha=os.environ.get("MANGAALL_CODE17_APPROVED_SHA256", ""),
     )
     print("MANGAALL_PRE_SIGNATURE_RELEASE_GATE|outcome=" + state)

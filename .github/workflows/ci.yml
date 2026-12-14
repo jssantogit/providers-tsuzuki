@@ -638,6 +638,8 @@ jobs:
       - name: Manifest and release authorization regressions
         run: |
           python3 -m unittest discover -s tooling -p 'test_build_provider_manifest.py' -v
+          python3 -m unittest discover -s tooling -p 'test_mangaall_code17_publication_gate.py' -v
+          python3 -m unittest discover -s tooling -p 'test_verify_code17_ci.py' -v
           python3 -m unittest discover -s tooling -p 'test_mangaall_code16_publication_gate.py' -v
           python3 -m unittest discover -s tooling -p 'test_verify_code16_ci.py' -v
       - name: Retain exact unsigned package for independent Host integration
@@ -689,7 +691,7 @@ jobs:
               try:
                   check_mangaall_publication(Path.cwd(), event=event)
               except ValueError as error:
-                  assert "separately reviewed release gate" in str(error)
+                  assert "manual workflow dispatch and explicit approval" in str(error)
               else:
                   raise AssertionError("Unreviewed code17 publication permitted")
           PY
