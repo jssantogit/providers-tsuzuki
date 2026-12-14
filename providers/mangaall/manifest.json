@@ -3,8 +3,8 @@
   "id": "app.tsuzuki.mangaall",
   "name": "MangaAll",
   "version": {
-    "name": "0.7.3",
-    "code": 16
+    "name": "0.7.4-dev",
+    "code": 17
   },
   "minHostApi": 2,
   "entrypoint": "main.js",
@@ -47,7 +47,11 @@
         "https://atsu.moe",
         "https://cdn.atsu.moe",
         "https://official-website-api.webcomicsapp.com",
-        "https://*.mangaina.com"
+        "https://*.mangaina.com",
+        "https://www.webtoons.com",
+        "https://webtoon-phinf.pstatic.net",
+        "https://webtoon-image-phinf.pstatic.net",
+        "https://swebtoon-phinf.pstatic.net"
       ],
       "localNetwork": false
     },
@@ -69,5 +73,5 @@
     "es"
   ],
   "settings": [],
-  "publication": "release"
+  "publication": "development"
 }
