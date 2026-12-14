@@ -567,12 +567,13 @@ jobs:
           retention-days: 7
 
   code16-candidate:
-    name: Code16 exact package and publication regression (offline)
+    name: Historical Code16 exact package and publication regression (offline)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 7b98a87c707eca2016e814a34b2e75c3eba25d7d
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -644,5 +645,81 @@ jobs:
         with:
           name: mangaall-code16-UNSIGNED-PREFLIGHT
           path: ${{ runner.temp }}/code16.tsz
+          if-no-files-found: error
+          retention-days: 7
+
+  code17-candidate:
+    name: Code17 cumulative Provider package preflight (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify immutable signed code16 baseline and exact scope
+        run: |
+          set -euo pipefail
+          node tooling/verify_index.mjs
+          python3 tooling/check_repository.py
+          git diff --exit-code 7b98a87c707eca2016e814a34b2e75c3eba25d7d -- dist repository providers/mangafire
+          python3 - <<'PY'
+          import json, subprocess, hashlib, sys
+          from pathlib import Path
+          baseline = "7b98a87c707eca2016e814a34b2e75c3eba25d7d"
+          manifest = json.loads(Path("providers/mangaall/manifest.json").read_text())
+          expected = json.loads(subprocess.check_output(["git", "show", baseline + ":providers/mangaall/manifest.json"]))
+          expected["version"] = {"name": "0.7.4", "code": 17}
+          expected["permissions"]["network"]["origins"] += [
+              "https://www.webtoons.com", "https://webtoon-phinf.pstatic.net",
+              "https://webtoon-image-phinf.pstatic.net", "https://swebtoon-phinf.pstatic.net",
+          ]
+          assert manifest == expected
+          assert manifest["publication"] == "release"
+          assert hashlib.sha256(Path("dist/providers/app.tsuzuki.mangaall-16.tsz").read_bytes()).hexdigest() == "fa455f7bf8c04eafb3a59e18111188cd6dcf8c754cff72c0571489e8bc14d8fb"
+          sys.path.insert(0, "tooling")
+          from mangaall_publication_gate import check_mangaall_publication
+          for event in ("push", "workflow_dispatch"):
+              try:
+                  check_mangaall_publication(Path.cwd(), event=event)
+              except ValueError as error:
+                  assert "separately reviewed release gate" in str(error)
+              else:
+                  raise AssertionError("Unreviewed code17 publication permitted")
+          PY
+      - name: Build exact unsigned package and exercise packaged entrypoint
+        run: |
+          set -euo pipefail
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code17.tsz"
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code17-repeat.tsz"
+          cmp "$RUNNER_TEMP/code17.tsz" "$RUNNER_TEMP/code17-repeat.tsz"
+          dir="$RUNNER_TEMP/code17-extracted"
+          python3 -m zipfile -e "$RUNNER_TEMP/code17.tsz" "$dir"
+          printf '{"type":"module"}\n' > "$dir/package.json"
+          node tooling/test_mangaall_code14_ball.mjs "$dir"
+          node tooling/test_mangaall_development_entrypoint.mjs "$dir"
+          node tooling/test_mangaall_mangaball_direct.mjs "$dir"
+          node tooling/test_mangaall_atsumaru_direct.mjs "$dir"
+          node tooling/test_mangaall_comikey_webcomics.mjs "$dir"
+          node tooling/test_mangaall_webtoon.mjs "$dir"
+          npm run test:mangaall-expansion
+          sha256sum "$RUNNER_TEMP/code17.tsz" | cut -d' ' -f1 > "$RUNNER_TEMP/code17.sha256"
+          echo "CODE17_UNSIGNED_PACKAGE_SHA256=$(cat "$RUNNER_TEMP/code17.sha256")" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify manifest and historical release gates
+        run: |
+          python3 -m unittest discover -s tooling -p 'test_build_provider_manifest.py' -v
+      - name: Retain exact unsigned candidate for Host compatibility
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code17-UNSIGNED-PREFLIGHT
+          path: |
+            ${{ runner.temp }}/code17.tsz
+            ${{ runner.temp }}/code17.sha256
           if-no-files-found: error
           retention-days: 7
