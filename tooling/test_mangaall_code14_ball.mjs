@@ -4,8 +4,8 @@ import {pathToFileURL} from "node:url";
 const root=process.argv[2];
 import fs from "node:fs";
 const manifest=JSON.parse(fs.readFileSync(path.join(root,"manifest.json"),"utf8"));
-const code16=[16,17].includes(manifest.version.code);
-const versionName=manifest.version.code===17?"0.7.4":"0.7.3";
+const code16=[16,17,18].includes(manifest.version.code);
+const versionName=manifest.version.code===18?"0.7.5":manifest.version.code===17?"0.7.4":"0.7.3";
 assert.deepEqual(manifest.version,code16
   ? {name:versionName+(manifest.publication==="development"?"-dev":""),code:manifest.version.code}
   : {name:"0.7.2",code:15});

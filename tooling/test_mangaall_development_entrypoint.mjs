@@ -32,8 +32,8 @@ export async function runEntrypointFixtures(reading, manifest, {packaged=false}=
     }}
   };
   try {
-    const code16=[16,17].includes(manifest.version.code);
-    const versionName=manifest.version.code===17?"0.7.4":"0.7.3";
+    const code16=[16,17,18].includes(manifest.version.code);
+    const versionName=manifest.version.code===18?"0.7.5":manifest.version.code===17?"0.7.4":"0.7.3";
     if(code16){
       check(["development","release"].includes(manifest.publication),"explicit code16 publication");
       check(manifest.version.name===versionName+(manifest.publication==="development"?"-dev":""),"exact code16 identity");
@@ -82,7 +82,7 @@ const actual=(await import(pathToFileURL(path.resolve(root,"main.js")).href)).de
 // Legacy archives omit source publication metadata; code16 carries it explicitly.
 const sourceManifest=JSON.parse(fs.readFileSync("providers/mangaall/manifest.json","utf8"));
 assert.deepEqual(sourceManifest.version,manifest.version);
-if([16,17].includes(sourceManifest.version.code)) assert.equal(manifest.publication,sourceManifest.publication);
+if([16,17,18].includes(sourceManifest.version.code)) assert.equal(manifest.publication,sourceManifest.publication);
 else assert.equal(sourceManifest.publication,"release");
 const packaged=path.resolve(root)!==path.resolve("providers/mangaall");
 console.log("MANGAALL_DEVELOPMENT_ENTRYPOINT="+await runEntrypointFixtures(actual.reading,manifest,{packaged}));

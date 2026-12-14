@@ -108,6 +108,28 @@ class SignedPackageManifestCompatibilityTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "explicit publication"):
                 build(root, output)
 
+
+    def test_code18_development_package_cannot_lose_publication_marker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            manifest = {
+                "manifestVersion": 1, "id": "app.tsuzuki.mangaall",
+                "name": "MangaAll", "version": {"name": "0.7.5-dev", "code": 18},
+                "minHostApi": 2, "entrypoint": "main.js", "capabilities": [],
+                "publication": "development",
+            }
+            source = root / "manifest.json"
+            root.joinpath("main.js").write_text("export default {};", encoding="utf8")
+            source.write_text(json.dumps(manifest), encoding="utf8")
+            output = root / "test.tsz"
+            build(root, output)
+            with zipfile.ZipFile(output) as bundle:
+                self.assertEqual(json.loads(bundle.read("manifest.json")), manifest)
+            del manifest["publication"]
+            source.write_text(json.dumps(manifest), encoding="utf8")
+            with self.assertRaisesRegex(SystemExit, "explicit publication"):
+                build(root, output)
+
     def test_build_keeps_unmarked_v1_manifest_unchanged(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
