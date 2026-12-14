@@ -61,7 +61,7 @@ function workParts(key,facet){
   if(!m||key.length>145||m[1]!==facet)throw Error("MangaAll invalid work ID");
   return {key,facet,category:m[2],slug:m[3],id:m[4],path:"/"+m[1]+"/"+m[2]+"/"+m[3]};
 }
-function listUrl(w,page=1){return SITE+w.path+"/list?title_no="+w.id+"&page="+page;}
+function listUrl(w,page=1){return SITE+w.path+"/list?title_no="+w.id+"&sort=oldest&page="+page;}
 function viewerLink(raw,w){
   if(typeof raw!=="string")return null;
   const relative=raw.startsWith(SITE+"/")?raw.slice(SITE.length):raw;
@@ -101,10 +101,12 @@ function episodeNumber(title){
   return m?Number(m[1]):null;
 }
 function episodeRows(html,w){
-  const result=[],seen=new Set();
+  const result=[],seen=new Set(),observed=[];
   for(const m of html.matchAll(/<li\b([^>]*)>([\s\S]*?)<\/li\s*>/gi)){
     const a=attrs(m[1]),inner=m[2];
     if(!a["data-episode-no"]&&!cls(a,"_episodeItem"))continue;
+    if(a["data-episode-no"]&&new RegExp("^"+NUM+"$").test(a["data-episode-no"]))
+      observed.push(Number(a["data-episode-no"]));
     // Explicit locked/app-only states are never delivered to native Reader.
     if(/(?:locked|fast_pass|daily_pass|ad_pass|app_only|ico_lock)/i.test((a.class??"")+" "+inner)||
        a["data-free"]==="false"||a["data-access"]==="paid")continue;
@@ -115,15 +117,24 @@ function episodeRows(html,w){
     const title=textByClass(inner,["subj","title"],"span|p|strong")[0];
     if(!title||seen.has(link.episode))invalid();
     seen.add(link.episode);
+    if(!a["data-episode-no"])observed.push(Number(link.episode));
     result.push({...link,title,rawNumber:episodeNumber(title)});
   }
-  return result;
+  if(!observed.length)invalid(); // Changed markup is never proof of a complete empty inventory.
+  return {rows:result,observed};
 }
 function imagePages(html,w,episode){
   if(!pageIdentity(html,w,"viewer",episode))invalid();
   const open=/<div\b([^>]*)>/gi;
   let start=-1;
-  for(const m of html.matchAll(open))if(attrs(m[1]).id==="_imageList"){start=m.index+m[0].length;break;}
+  for(const m of html.matchAll(open)){
+    const a=attrs(m[1]);
+    if(a.id!=="_imageList")continue;
+    if(a["data-access"]==="paid"||a["data-free"]==="false"||
+      /(?:locked|fast_pass|daily_pass|ad_pass|app_only|ico_lock)/i.test(a.class??""))
+      throw Error("WEBTOON public viewer unavailable");
+    start=m.index+m[0].length;break;
+  }
   if(start<0)throw Error("WEBTOON public viewer unavailable");
   // Match the closing container, including nested divs, not adjacent ads.
   let depth=1,end=-1;
@@ -160,7 +171,8 @@ export function createWebtoonAdapter(get=createWebtoonPublicTransport()){
   async function list(w,page){
     const html=await get(listUrl(w,page));
     if(!pageIdentity(html,w,"list"))invalid();
-    return {html,rows:episodeRows(html,w),more:nextPage(html,page,w)};
+    const parsed=episodeRows(html,w);
+    return {html,...parsed,more:nextPage(html,page,w)};
   }
   async function lookup(input){
     const facet=input?.requestedLanguage;
@@ -216,10 +228,38 @@ export function createWebtoonAdapter(get=createWebtoonPublicTransport()){
     if(typeof id!=="string"||!id.startsWith(prefix)||!new RegExp("^"+NUM+"$").test(id.slice(prefix.length)))invalid();
     const episode=id.slice(prefix.length);
     // Reconfirm public inventory membership; never manufacture a viewer link.
-    for(let page=1;page<=MAX_LIST_PAGES;page++){
-      const found=await list(w,page),row=found.rows.find(r=>r.episode===episode);
-      if(row)return imagePages(await get(row.url),w,episode);
-      if(!found.more)break;
+    const first=await list(w,1),wanted=Number(episode);
+    let row=first.rows.find(r=>r.episode===episode);
+    if(row)return imagePages(await get(row.url),w,episode);
+    if(first.more){
+      // Oldest-first pagination keeps earlier positions stable as new episodes
+      // publish. Native episode numbers may have gaps: the computed page is
+      // only a hint, and the returned public row is still mandatory.
+      const min=Math.min(...first.observed),max=Math.max(...first.observed);
+      if(wanted>max&&first.observed.length>0){
+        let lo=2,hi=MAX_LIST_PAGES;
+        let guess=Math.min(hi,Math.max(lo,Math.floor((wanted-min)/first.observed.length)+1));
+        for(let attempt=0;attempt<8&&lo<=hi;attempt++){
+          const found=await list(w,guess);
+          row=found.rows.find(r=>r.episode===episode);
+          if(row)return imagePages(await get(row.url),w,episode);
+          const low=Math.min(...found.observed),high=Math.max(...found.observed);
+          if(wanted>=low&&wanted<=high)break; // no public row in this range
+          if(wanted<low)hi=guess-1;
+          else if(!found.more)break;
+          else lo=guess+1;
+          guess=Math.floor((lo+hi)/2);
+        }
+      }else if(wanted<min){
+        // If the site ignores the supported sort parameter, permit a small
+        // bounded continuation, not a full re-download on every Reader open.
+        for(let page=2;page<=4;page++){
+          const found=await list(w,page);
+          row=found.rows.find(r=>r.episode===episode);
+          if(row)return imagePages(await get(row.url),w,episode);
+          if(!found.more)break;
+        }
+      }
     }
     throw Error("WEBTOON episode not available for public reading");
   }
