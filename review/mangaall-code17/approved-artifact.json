@@ -1,0 +1,16 @@
+{
+  "reviewStatus": "approved",
+  "versionCode": 17,
+  "versionName": "0.7.4",
+  "artifactSha256": "3cfdf2a908dfceb41fcf1735e80b60d612eefbb793b42ef4f42a8ed3ed11fb3a",
+  "priorSequence": 41,
+  "priorCode16Sha256": "fa455f7bf8c04eafb3a59e18111188cd6dcf8c754cff72c0571489e8bc14d8fb",
+  "providerCiHead": "5f684c8b3577e3947fd79891fdc71b9477c3f465",
+  "providerCiRun": 49268039509,
+  "providerCiConclusion": "success",
+  "hostCiHead": "c918308f97a49e9c0f9a67ae2e52bf6ff4aec62b",
+  "hostCiRun": 49292379093,
+  "hostCiConclusion": "success",
+  "hostPackageIntegrationRun": 49292382844,
+  "hostPackageIntegration": "success"
+}
