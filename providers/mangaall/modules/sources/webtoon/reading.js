@@ -16,6 +16,11 @@ function decode(s){
     return n>0&&n<=0x10ffff&&!(n>=0xd800&&n<=0xdfff)?String.fromCodePoint(n):v;
   });
 }
+function bytes(s){
+  let n=0;
+  for(const c of s){const cp=c.codePointAt(0);n+=cp<=127?1:cp<=2047?2:cp<=65535?3:4;}
+  return n;
+}
 function label(s,max=160){
   const v=decode(s.replace(/<[^>]*>/g," ")).replace(/\s+/g," ").trim();
   return v&&v.length<=max&&!/[\x00-\x1f\x7f<>]/.test(v)?v:null;
@@ -30,7 +35,6 @@ function attrs(s){
 }
 function cls(a,c){return (a.class??"").split(/\s+/).includes(c);}
 function textByClass(html,classes,tags="h1|h3|p|span|div|a"){
-  const re=new RegExp("<("+tags+")\\b([^>]*)>([\\s\\S]*?)<\\/\\1\\s*>","gi");
   const result=[];
   // Inspect each opening tag separately so nested spans in divs are not skipped.
   const open=new RegExp("<("+tags+")\\b([^>]*)>","gi");
@@ -151,7 +155,7 @@ function imagePages(html,w,episode){
        /%(?:2e|2f|5c)/i.test(url)||seen.has(url))invalid();
     seen.add(url);pages.push({url,headers:{Referer:SITE+"/"}});
   }
-  if(!pages.length||pages.length>5000||JSON.stringify(pages).length>40*1024)invalid();
+  if(!pages.length||pages.length>5000||bytes(JSON.stringify(pages))>40*1024)invalid();
   return {type:"page_list",pages};
 }
 export function createWebtoonPublicTransport(){
@@ -159,11 +163,11 @@ export function createWebtoonPublicTransport(){
     if(typeof url!=="string"||!url.startsWith(SITE+"/")||/[\s\\#]/.test(url))invalid();
     const raw=await globalThis.tsuzuki.http.request("GET",url,JSON.stringify({
       Accept:"text/html",Referer:SITE+"/","User-Agent":"Tsuzuki-MangaAll/0.1 (+https://github.com/jssantogit/providers-tsuzuki)"
-    }),undefined);
+    }),null);
     let res;try{res=JSON.parse(raw);}catch{invalid();}
     if(!Number.isInteger(res?.statusCode))invalid();
     if(res.statusCode!==200){const e=Error("MangaAll HTTP "+res.statusCode);e.httpStatus=res.statusCode;throw e;}
-    if(typeof res.body!=="string"||res.body.length>192*1024)invalid();
+    if(typeof res.body!=="string"||bytes(res.body)>192*1024)invalid();
     return res.body;
   };
 }
