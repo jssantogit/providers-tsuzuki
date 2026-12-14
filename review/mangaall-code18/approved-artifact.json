@@ -1,0 +1,19 @@
+{
+  "reviewStatus": "approved",
+  "versionCode": 18,
+  "versionName": "0.7.5",
+  "artifactSha256": "235b32887d0f255dadcb77033654fb3ba9c8515169c3be33b7a6de9b26a3f3aa",
+  "priorSequence": 42,
+  "priorCode17Sha256": "3cfdf2a908dfceb41fcf1735e80b60d612eefbb793b42ef4f42a8ed3ed11fb3a",
+  "providerCiHead": "26e5bc7e6318f03741ca6fa3da7a745c7c55f3ff",
+  "providerCiRun": 49390604410,
+  "providerCiConclusion": "success",
+  "hostCiHead": "93611fce0e656f8102523ff92cc22f531c1363f6",
+  "hostCiRun": 49391312201,
+  "hostCiConclusion": "success",
+  "hostPackageIntegrationRun": 49391312201,
+  "hostPackageIntegration": "success",
+  "publicationGateCiHead": "5d4f91308a2eb0278a31d2d43b1d20bb7fe1fef8",
+  "publicationGateCiRun": 49391342869,
+  "publicationGateCiConclusion": "success"
+}
