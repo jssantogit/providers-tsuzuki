@@ -83,6 +83,17 @@ function sampleText(value,max=160) {
       /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]|https?:\/\/|(?:cookie|authorization|bearer|token|password|secret|api[_ -]?key)\s*[:=]|[A-Za-z0-9_-]{48,}/iu.test(value)) return null;
   return value;
 }
+// Only explicit original-title fields are eligible for cross-response
+// corroboration. Generic alias/subtitle fields remain diagnostic-only.
+function originalNames(row) {
+  return ["original_name","original_title"]
+    .map(key=>sampleText(row?.[key])).filter(Boolean);
+}
+function corroboratedOriginalNames(row,info,work) {
+  if(info?.book_id!==work)return [];
+  const searchNames=originalNames(row);
+  return originalNames(info).filter(name=>exactLookupTitleMatches(searchNames,name));
+}
 function sampleFields(row) {
   const fields=[];
   for(const key of TITLE_FIELDS) {
@@ -147,9 +158,13 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
     const ordered=data.list.map((row,index)=>{
       const exact=exactLookupTitleMatches(input.titles,row?.name);
       const qualifiedEdition=!exact&&lookupTitleMatches(input.titles,{title:row?.name});
+      // An explicit original-title hint can prioritize inspection, but it
+      // is not returned as an alias until the detail response corroborates it.
+      const originalHint=originalNames(row).some(name=>exactLookupTitleMatches(input.titles,name));
       const overlap=queryOverlap(input.titles,row?.name);
-      return {row,index,exact,qualifiedEdition,overlap};
+      return {row,index,exact,qualifiedEdition,originalHint,overlap};
     }).sort((a,b)=>Number(b.exact)-Number(a.exact)||
+      Number(b.originalHint)-Number(a.originalHint)||
       b.overlap.coverage-a.overlap.coverage||b.overlap.precision-a.overlap.precision||a.index-b.index);
     for(const entry of ordered) {
       const row=entry.row;
@@ -181,9 +196,16 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
               (info.book_id==null&&!exactLookupTitleMatches([title],detailName)))
             throw Error("MangaAll invalid API response");
           item.title=detailName;
-          item.aliases=title===item.title?[]:[title];
+          item.aliases=[...new Set([title,...corroboratedOriginalNames(row,info,work)])]
+            .filter(name=>name!==item.title);
           const rawAuthor=typeof info.author==="string"?info.author.trim():"";
-          const author=rawAuthor.length<=128?rawAuthor:"";
+          // Recover an explicit search credit only if details independently
+          // confirm the native ID and do not supply a credit of their own.
+          // Never replace a malformed or contradictory detail credit.
+          const searchAuthor=info.book_id===work&&
+            (info.author==null||(typeof info.author==="string"&&!rawAuthor))
+            ? sampleText(typeof row.author==="string"?row.author.trim():null,128) : null;
+          const author=rawAuthor.length<=128?(rawAuthor||searchAuthor||""):"";
           // One unsplit author string is an observational hint, not a
           // fabricated list of independent author identities.
           item.authors=author?[author]:[];
