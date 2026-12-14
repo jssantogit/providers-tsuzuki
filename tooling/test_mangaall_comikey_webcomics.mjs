@@ -117,6 +117,57 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
   check(rankedSample?.searchFields?.includes("query_relation=TOKEN_OVERLAP overlap=3/3")&&
     rankedSample?.detailFields?.includes("book_id_identity=MATCHED"),
     "bounded samples explain ranking evidence and native detail identity");
+  // A localized result outside the ordinary detail budget must be inspected
+  // when its explicit original-title field suggests an exact match.
+  const recoveryCalls=[];
+  let recoveryMode="verified";
+  const recovery=createWebcomicsAdapter(async(route,lang,body)=>{
+    recoveryCalls.push({route,lang,body});
+    if(route==="search")return {list:[
+      ...["1","2","3","4"].map(n=>({book_id:n.repeat(24),name:"Sky Romance "+n})),
+      {book_id:work,name:"Nome localizado",original_name:"Sky Romance",author:"Writer"}
+    ],pagination:{next:false}};
+    if(route==="info"){
+      if(body.book_id!==work)return {book_id:body.book_id,name:"Unrelated title"};
+      if(recoveryMode==="missing-id")return {name:"Nome localizado",original_name:"Sky Romance"};
+      if(recoveryMode==="wrong-id")return {book_id:paid,name:"Nome localizado",original_name:"Sky Romance"};
+      if(recoveryMode==="one-sided")return {book_id:work,name:"Nome localizado"};
+      if(recoveryMode==="different-original")return {book_id:work,name:"Nome localizado",original_name:"Sky Romance II"};
+      if(recoveryMode==="different-author")return {book_id:work,name:"Nome localizado",original_name:"Sky Romance",author:"Other Writer"};
+      if(recoveryMode==="bad-author")return {book_id:work,name:"Nome localizado",original_name:"Sky Romance",author:["Other Writer"]};
+      return {book_id:work,name:"Nome localizado",original_title:"Sky Romance"};
+    }
+    if(route==="chapter/list")return {list:[
+      {chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}
+    ],pagination:{next:false}};
+    throw Error("unexpected route");
+  });
+  const recoveryInput={titles:["Sky Romance"],requestedLanguage:"pt",coverageEvidenceVersion:1};
+  const recover=async()=>{
+    recoveryCalls.length=0;
+    return (await recovery.lookup(recoveryInput)).items.find(x=>x.externalWorkId==="webcomics:"+work);
+  };
+  const recovered=await recover();
+  check(recoveryCalls.filter(x=>x.route==="info")[0].body.book_id===work&&
+    recoveryCalls.filter(x=>x.route==="info").length===3,
+    "corroboration hint prioritizes the localized candidate within the original request budget");
+  check(recovered.aliases.includes("Sky Romance")&&lookupTitleMatches(recoveryInput.titles,recovered)&&
+    recovered.authors[0]==="Writer"&&recovered.coverageOutcome==="OBSERVED",
+    "matching original title across search and native detail, plus explicit search author, recovers free coverage");
+  for(const bad of ["missing-id","wrong-id","one-sided","different-original"]){
+    recoveryMode=bad;
+    const rejected=await recover();
+    check(!lookupTitleMatches(recoveryInput.titles,rejected)&&!rejected.coverageOutcome&&
+      !recoveryCalls.some(x=>x.route==="chapter/list"&&x.body.book_id===work),
+      "unconfirmed original title cannot admit a work: "+bad);
+    if(bad==="missing-id"||bad==="wrong-id")
+      check(!rejected.authors?.length,"unconfirmed native ID cannot recover a search author");
+  }
+  recoveryMode="different-author";
+  check((await recover()).authors.join(",")==="Other Writer",
+    "search credit never replaces the explicit detail credit");
+  recoveryMode="bad-author";
+  check(!(await recover()).authors.length,"malformed detail credit cannot be replaced by search credit");
   const samples=[],sampleCalls=[];
   const sampled=createWebcomicsAdapter(async(route,lang,body)=>{
     sampleCalls.push({route,lang,body});
