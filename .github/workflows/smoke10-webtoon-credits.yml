@@ -1,0 +1,19 @@
+name: Smoke10 WEBTOON public creator markup
+on:
+  push:
+    branches: ['diagnostic/smoke10-postfix-catalog-20261223']
+    paths: ['tooling/smoke10_webtoon_credits.mjs']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tooling/smoke10_webtoon_credits.mjs
