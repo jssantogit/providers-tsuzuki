@@ -1,0 +1,22 @@
+name: Smoke10 post-fix metadata verification
+on:
+  push:
+    branches: ['diagnostic/smoke10-postfix-catalog-20261223']
+    paths: ['tooling/smoke10_postfix_metadata.mjs', 'tooling/smoke10_independent_catalog.mjs']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify candidate chapter labels in real public metadata
+        run: node tooling/smoke10_postfix_metadata.mjs
+      - name: Independent catalog native-title evidence
+        run: node tooling/smoke10_independent_catalog.mjs
