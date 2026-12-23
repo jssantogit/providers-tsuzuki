@@ -26,6 +26,7 @@ export async function runWebtoonFixtures(assert,createWebtoonAdapter,createManga
     if(url.includes("/list?")){
       if(mode==="wrong-work")return meta(host+"/en/action/other/list?title_no=99");
       const head=meta(listUrl(lang))+'<h1 class="subj">Fixture</h1><a class="author">Writer</a>';
+      if(mode==="invalid-inventory")return head+'<li class="_episodeItem" data-episode-no="3"></li>';
       if(url.endsWith("page=1"))return head+"<ul>"+entry(lang,3,lang==="es"?"Episodio 2":"Episode 2")+entry(lang,4,"Episode 3",true)+'</ul><a class="pg_next" href="'+listUrl(lang,2).replaceAll("&","&amp;")+'">Next</a>';
       return head+"<ul>"+entry(lang,2,lang==="es"?"Episodio 1":"Episode 1")+entry(lang,1,"Prologue")+"</ul>";
     }
@@ -59,6 +60,15 @@ export async function runWebtoonFixtures(assert,createWebtoonAdapter,createManga
   mode="foreign";await rejects(()=>web.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/invalid API response/);
   mode="wrong-episode";await rejects(()=>web.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/invalid API response/);
   mode="wrong-work";await rejects(()=>web.chapters({binding}),/invalid API response/);
+  await rejects(()=>web.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1}),/invalid API response/);
+  mode="invalid-inventory";
+  const incomplete=await router.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1});
+  const verified=incomplete.items[0];
+  check(verified?.externalWorkId===binding.externalWorkId&&verified?.authors?.[0]==="Writer","verified work survives malformed inventory");
+  check(verified.coverageOutcome==="FAILED"&&verified.coverageObservedCount==null&&verified.coverageHasMore==null,
+    "malformed inventory is failed, not empty or complete");
+  await rejects(()=>web.chapters({binding}),/invalid API response/);
+  await rejects(()=>web.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/invalid API response/);
   const longCalls=[];
   const long=createWebtoonAdapter(async url=>{
     longCalls.push(url);

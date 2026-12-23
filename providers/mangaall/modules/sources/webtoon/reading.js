@@ -173,9 +173,13 @@ export function createWebtoonPublicTransport(){
   };
 }
 export function createWebtoonAdapter(get=createWebtoonPublicTransport()){
-  async function list(w,page){
+  async function listDocument(w,page){
     const html=await get(listUrl(w,page));
     if(!pageIdentity(html,w,"list"))invalid();
+    return html;
+  }
+  async function list(w,page){
+    const html=await listDocument(w,page);
     const parsed=episodeRows(html,w);
     return {html,...parsed,more:nextPage(html,page,w)};
   }
@@ -195,18 +199,27 @@ export function createWebtoonAdapter(get=createWebtoonPublicTransport()){
       seen.add(key);
       const item={externalWorkId:key,title:name,language:facet};
       if(items.length<3&&exactLookupTitleMatches(input.titles,name)){
-        const w=workParts(key,facet),details=await list(w,1);
-        const official=textByClass(details.html,["subj"],"h1|h3")[0];
+        const w=workParts(key,facet),details=await listDocument(w,1);
+        const official=textByClass(details,["subj"],"h1|h3")[0];
         if(!official||!exactLookupTitleMatches([name],official))invalid();
         item.title=official;item.aliases=official===name?[]:[name];
-        item.authors=textByClass(details.html,["author"],"a|span").filter(v=>v.length<=128).slice(0,8);
+        item.authors=textByClass(details,["author"],"a|span").filter(v=>v.length<=128).slice(0,8);
         item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
         if(input.coverageEvidenceVersion===1){
-          item.coverageOutcome=details.rows.length?"OBSERVED":details.more?"UNKNOWN":"EMPTY";
-          if(details.rows.length||!details.more){
-            item.coverageObservedCount=details.rows.length;item.coverageHasMore=details.more;
-            const numbers=details.rows.map(r=>r.rawNumber).filter(n=>n!==null).map(n=>Math.round(n*1000));
-            if(numbers.length){item.coverageMinMilli=Math.min(...numbers);item.coverageMaxMilli=Math.max(...numbers);}
+          // Verified bibliography and public episode inventory are independent.
+          // A malformed episode must not erase a verified work or become an
+          // empty/complete inventory. The chapters and pages paths still fail closed.
+          try {
+            const {rows}=episodeRows(details,w),more=nextPage(details,1,w);
+            item.coverageOutcome=rows.length?"OBSERVED":more?"UNKNOWN":"EMPTY";
+            if(rows.length||!more){
+              item.coverageObservedCount=rows.length;item.coverageHasMore=more;
+              const numbers=rows.map(r=>r.rawNumber).filter(n=>n!==null).map(n=>Math.round(n*1000));
+              if(numbers.length){item.coverageMinMilli=Math.min(...numbers);item.coverageMaxMilli=Math.max(...numbers);}
+            }
+          } catch(error) {
+            if(error?.message!=="MangaAll invalid API response")throw error;
+            item.coverageOutcome="FAILED";
           }
         }
       }
