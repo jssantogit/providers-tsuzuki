@@ -1,6 +1,11 @@
 // Offline protocol research; not imported by any shipping provider.
 const BASE = "/api/v2";
 const safeId = (value) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+// Upstream client DTOs disagree on the chapter ID's wire type. Preserve
+// legacy opaque IDs exactly; only a lossless positive JSON integer may
+// become its decimal string. Never coerce a work HID or strip leading zeros.
+const chapterId = (value) => safeId(value) ? value
+  : Number.isSafeInteger(value) && value > 0 ? String(value) : null;
 const object = (value) => value != null && typeof value === "object" && !Array.isArray(value);
 const requireValue = (condition, reason) => { if (!condition) throw new SyntaxError("MangaFire v2 " + reason); };
 const languages = new Set(["en", "pt-br", "pt", "es"]);
@@ -36,7 +41,7 @@ function titleRecord(row) {
 
 function pagination(meta, page) {
   requireValue(object(meta), "MISSING_PAGINATION");
-  requireValue(Number.isInteger(meta.last_page) && meta.last_page >= page, "INVALID_LAST_PAGE");
+  requireValue(Number.isInteger(meta.last_page) && meta.last_page >= page && meta.last_page <= 10000, "INVALID_LAST_PAGE");
   requireValue(typeof meta.has_more === "boolean" && meta.has_more === (page < meta.last_page), "PAGINATION_CONFLICT");
   return { lastPage: meta.last_page, hasNext: meta.has_more };
 }
@@ -60,27 +65,29 @@ export function normalizeV2(operation, response, { id, page = 1, language } = {}
     requireValue(Array.isArray(data) && data.length <= 200 && languages.has(language), "INVENTORY_SHAPE");
     const seen = new Set();
     const items = data.map(row => {
-      requireValue(object(row) && safeId(row.id) && typeof row.number === "number" &&
+      const normalizedId = chapterId(row?.id);
+      requireValue(object(row) && normalizedId != null && typeof row.number === "number" &&
         Number.isFinite(row.number) && row.number >= 0, "CHAPTER_SHAPE");
-      requireValue(!seen.has(row.id), "DUPLICATE_CHAPTER_ID");
-      seen.add(row.id);
+      requireValue(!seen.has(normalizedId), "DUPLICATE_CHAPTER_ID");
+      seen.add(normalizedId);
       requireValue(row.language == null || row.language === language, "CHAPTER_LANGUAGE_CONFLICT");
-      requireValue(row.titleHid == null || row.titleHid === id, "CHAPTER_WORK_CONFLICT");
+      const claims = [row.titleHid, row.workHid, row.mangaHid, row.title?.hid, row.work?.hid, row.manga?.hid];
+      requireValue(claims.every(claim => claim == null || claim === id), "CHAPTER_WORK_CONFLICT");
       requireValue(row.created_at == null || (Number.isSafeInteger(row.created_at) && row.created_at >= 0), "CHAPTER_DATE");
       requireValue(row.createdAt == null || row.createdAt === row.created_at, "CHAPTER_DATE_CONFLICT");
-      return { ...row, ...(row.created_at == null ? {} : { createdAt: row.created_at }) };
+      return { ...row, id: normalizedId, ...(row.created_at == null ? {} : { createdAt: row.created_at }) };
     });
     return { items, meta: pagination(meta, page) };
   }
   if (operation === "pages") {
     requireValue(object(data) && object(data.pages) && Array.isArray(data.pages.items), "PAGES_SHAPE");
-    requireValue(data.id == null || data.id === id, "PAGE_ID_CONFLICT");
+    requireValue(data.id == null || chapterId(data.id) === id, "PAGE_ID_CONFLICT");
     requireValue(language == null || data.language == null || data.language === language, "PAGE_LANGUAGE_CONFLICT");
     const rows = data.pages.items;
     requireValue(rows.length > 0 && rows.length <= 5000 &&
       rows.every(row => object(row) && typeof row.url === "string" && row.url.startsWith("https://")), "PAGE_ITEMS");
     requireValue(new Set(rows.map(row => row.url)).size === rows.length, "DUPLICATE_PAGE");
-    return { data: { ...data, pages: rows } };
+    return { data: { ...data, ...(data.id == null ? {} : { id: chapterId(data.id) }), pages: rows } };
   }
   throw new Error("OPERATION");
 }

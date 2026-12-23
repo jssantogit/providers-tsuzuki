@@ -25,8 +25,20 @@ assert.equal(inv.items[0].createdAt, 12);
 assert.equal(inv.items[0].id, "c-1");
 assert.throws(() => normalizeV2("inventory", wrap({data: [{...chapter, language: "es"}], meta}), {language: "en"}), /CHAPTER_LANGUAGE_CONFLICT/);
 assert.throws(() => normalizeV2("inventory", wrap({data: [{...chapter, titleHid: "other"}], meta}), {id: "work-1", language: "en"}), /CHAPTER_WORK_CONFLICT/);
+const numericChapter = {...chapter, id: 123};
+assert.equal(normalizeV2("inventory", wrap({data: [numericChapter], meta}), {id:"work-1",language:"en"}).items[0].id, "123");
+const leadingZero = {...chapter, id:"0123"};
+assert.equal(normalizeV2("inventory", wrap({data:[leadingZero], meta}), {id:"work-1",language:"en"}).items[0].id, "0123");
+assert.throws(() => normalizeV2("inventory", wrap({data:[numericChapter,{...chapter,id:"123"}],meta}), {id:"work-1",language:"en"}), /DUPLICATE_CHAPTER_ID/);
+for (const invalidId of [0,-1,1.5,Number.MAX_SAFE_INTEGER+1,true,null]) {
+  assert.throws(() => normalizeV2("inventory", wrap({data:[{...chapter,id:invalidId}],meta}), {id:"work-1",language:"en"}), /CHAPTER_SHAPE/);
+}
+assert.throws(() => normalizeV2("inventory", wrap({data:[{...chapter,workHid:"foreign"}],meta}), {id:"work-1",language:"en"}), /CHAPTER_WORK_CONFLICT/);
+assert.throws(() => normalizeV2("inventory", wrap({data:[chapter],meta:{last_page:10001,has_more:true}}), {id:"work-1",language:"en"}), /INVALID_LAST_PAGE/);
 const page = {id: "c-1", language: "en", pages: {items: [{url: "https://example.invalid/1"}]}};
 assert.equal(normalizeV2("pages", wrap({data: page}), {id: "c-1", language: "en"}).data.pages.length, 1);
+assert.equal(normalizeV2("pages", wrap({data:{...page,id:123}}), {id:"123",language:"en"}).data.id, "123");
+assert.throws(() => normalizeV2("pages", wrap({data:{...page,id:123}}), {id:"0123",language:"en"}), /PAGE_ID_CONFLICT/);
 assert.throws(() => normalizeV2("pages", wrap({data: page}), {id: "wrong", language: "en"}), /PAGE_ID_CONFLICT/);
 assert.throws(() => normalizeV2("pages", wrap({data: page}), {id: "c-1", language: "es"}), /PAGE_LANGUAGE_CONFLICT/);
 assert.throws(() => normalizeV2("pages", wrap({data: {...page, pages: {items: [...page.pages.items, ...page.pages.items]}}}), {id: "c-1", language: "en"}), /DUPLICATE_PAGE/);
