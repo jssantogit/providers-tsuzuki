@@ -17,6 +17,7 @@ from mangaall_code15_publication_gate import check_code15_publication
 from mangaall_code16_publication_gate import check_code16_publication
 from mangaall_code17_publication_gate import check_code17_publication
 from mangaall_code18_publication_gate import check_code18_publication
+from mangaall_code19_publication_gate import check_code19_publication
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -25,12 +26,20 @@ def check_mangaall_publication(root, *, event, code9_approval="", code10_approva
                               code11_approval="", code11_sha="", code13_approval="", code13_sha="",
                               code14_approval="", code14_sha="", code15_approval="", code15_sha="",
                               code16_approval="", code16_sha="", code17_approval="", code17_sha="",
-                              code18_approval="", code18_sha=""):
+                              code18_approval="", code18_sha="", code19_approval="", code19_sha=""):
     root = pathlib.Path(root)
     manifest = json.loads((root / "providers/mangaall/manifest.json").read_text(encoding="utf-8"))
     code = manifest.get("version", {}).get("code")
     if type(code) is not int:
         raise ValueError("MangaAll publication gate requires integer version code")
+    if code == 19:
+        if any((code9_approval, code10_approval, code10_sha, code11_approval, code11_sha,
+                code13_approval, code13_sha, code14_approval, code14_sha, code15_approval, code15_sha,
+                code16_approval, code16_sha, code17_approval, code17_sha, code18_approval, code18_sha)):
+            raise ValueError("Earlier generation approvals cannot authorize code19")
+        return check_code19_publication(root, event, code19_approval, code19_sha)
+    if code19_approval or code19_sha:
+        raise ValueError("Code19 authorization cannot apply to other versions")
     if code == 18:
         if any((code9_approval, code10_approval, code10_sha, code11_approval, code11_sha,
                 code13_approval, code13_sha, code14_approval, code14_sha, code15_approval, code15_sha,
@@ -111,5 +120,7 @@ if __name__ == "__main__":
         code17_sha=os.environ.get("MANGAALL_CODE17_APPROVED_SHA256", ""),
         code18_approval=os.environ.get("MANGAALL_CODE18_AUTHORIZATION", ""),
         code18_sha=os.environ.get("MANGAALL_CODE18_APPROVED_SHA256", ""),
+        code19_approval=os.environ.get("MANGAALL_CODE19_AUTHORIZATION", ""),
+        code19_sha=os.environ.get("MANGAALL_CODE19_APPROVED_SHA256", ""),
     )
     print("MANGAALL_PRE_SIGNATURE_RELEASE_GATE|outcome=" + state)

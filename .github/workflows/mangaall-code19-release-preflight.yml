@@ -1,0 +1,91 @@
+name: MangaALL code19 release preflight
+on:
+  push:
+    branches: [release/mangaall-code19-20261223]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    name: Code19 exact release package preflight (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f428e22847f57cf8b4831e8031ab5584a54da825
+          path: reviewed-development
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Guard immutable published repository and exact reviewed source overlay
+        run: |
+          set -euo pipefail
+          git diff --exit-code 9f15f894d6b5a90ef7208a6f39876c14f1e5af67 -- dist repository providers/mangafire
+          echo '235b32887d0f255dadcb77033654fb3ba9c8515169c3be33b7a6de9b26a3f3aa  dist/providers/app.tsuzuki.mangaall-18.tsz' | sha256sum -c -
+          node tooling/verify_index.mjs
+          PYTHONPATH=reviewed-development/tooling python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from mangaall_code19_mangafire_overlay import candidate_files
+          from build_provider import package_files
+          expected = candidate_files(Path('reviewed-development'))
+          manifest = json.loads(expected.pop('manifest.json'))
+          manifest['version'] = {'name':'0.7.6','code':19}
+          manifest['publication'] = 'release'
+          actual_manifest, paths = package_files(Path('providers/mangaall'))
+          actual = {name: p.read_bytes() for name,p in paths if name != 'manifest.json'}
+          assert manifest == actual_manifest
+          assert actual == expected, 'Release code19 source differs from exact reviewed development overlay'
+          print('CODE19_SOURCE_PARITY=PASS')
+          PY
+      - name: Gate and source regressions
+        run: |
+          python3 tooling/check_repository.py
+          python3 -m unittest discover -s tooling -p 'test_mangaall_code19_publication_gate.py' -v
+          python3 -m unittest discover -s tooling -p 'test_verify_code19_ci.py' -v
+          python3 -m unittest discover -s tooling -p 'test_mangaall_code18_publication_gate.py' -v
+          python3 -m unittest discover -s tooling -p 'test_verify_code18_ci.py' -v
+          node tooling/test_mangaall_webtoon.mjs
+          node tooling/test_mangaall_mangadot_chapter_labels.mjs
+          node tooling/test_mangaall_comikey_webcomics.mjs
+          node tooling/test_mangafire_v2_contract.mjs
+          node tooling/test_mangafire_v2_adapter.mjs
+          node tooling/test_mangafire_v2_authorized_bridge.mjs
+      - name: Build and verify exact unsigned archive and packaged adapter
+        run: |
+          set -euo pipefail
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code19.tsz"
+          python3 tooling/build_provider.py providers/mangaall "$RUNNER_TEMP/code19-repeat.tsz"
+          cmp "$RUNNER_TEMP/code19.tsz" "$RUNNER_TEMP/code19-repeat.tsz"
+          dir="$RUNNER_TEMP/code19-extracted"
+          python3 -m zipfile -e "$RUNNER_TEMP/code19.tsz" "$dir"
+          printf '{"type":"module"}\n' > "$dir/package.json"
+          node tooling/test_mangaall_code19_mangafire_runtime.mjs "$dir"
+          python3 - "$dir" <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0,'tooling')
+          from mangaall_code19_publication_gate import EXPECTED_MANIFEST
+          manifest=json.loads((Path(sys.argv[1])/'manifest.json').read_text())
+          assert manifest == EXPECTED_MANIFEST
+          PY
+          sha256sum "$RUNNER_TEMP/code19.tsz" | cut -d' ' -f1 | tee "$RUNNER_TEMP/code19.sha256"
+          echo "CODE19_UNSIGNED_PACKAGE_SHA256=$(cat "$RUNNER_TEMP/code19.sha256")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Retain exact unsigned candidate for Host integration
+        uses: actions/upload-artifact@v4
+        with:
+          name: mangaall-code19-UNSIGNED-RELEASE-PREFLIGHT
+          path: |
+            ${{ runner.temp }}/code19.tsz
+            ${{ runner.temp }}/code19.sha256
+          if-no-files-found: error
+          retention-days: 7
