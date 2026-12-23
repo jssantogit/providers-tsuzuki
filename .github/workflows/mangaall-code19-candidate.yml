@@ -28,6 +28,7 @@ jobs:
       - name: Offline source regressions
         run: |
           node tooling/test_mangaall_webtoon.mjs
+          node tooling/test_mangaall_mangadot_chapter_labels.mjs
           node tooling/test_mangaall_comikey_webcomics.mjs
           node tooling/test_mangafire_v2_contract.mjs
           node tooling/test_mangafire_v2_adapter.mjs

@@ -62,6 +62,24 @@ export async function lookup(input) {
   }
   return { items, nextCursor: hasNext ? String(page + 1) : null };
 }
+// MangaDot publishes chapter_number separately from chapter_title. The exact
+// observed uploader tag (1r0n) is metadata, not chapter numbering. Remove
+// a repeated number only when it exactly agrees with the structured number;
+// preserve the original title and all contradictory/semantic labels.
+function mangaDotChapterLabel(number,title){
+  const raw="Ch. "+number+(title?" "+title:"");
+  if(!title||!Number.isInteger(number))return raw;
+  if(number>0&&/^\(1r0n\)$/i.test(title))return "Ch. "+number;
+  const repeated=/^(\d{1,6})\.\s+(.+)$/u.exec(title);
+  if(!repeated||Number(repeated[1])!==number)return raw;
+  const name=repeated[2].trim();
+  if(number===0&&/^prologue$/i.test(name))return "Ch. 0 - Prologue";
+  if(number<=0||!/^\p{L}/u.test(name)||
+    /^(?:part|pt|volume|vol|season|extra|special|prologue|epilogue|one.?shot|bonus|omake|interlude|side\s+story|notice|announcement|preview)\b/i.test(name)||
+    /\b(?:chapter|ch|episode|ep|part|pt|volume|vol|season)\.?\s*#?\d/i.test(name)||
+    /\[deleted\]/i.test(name))return raw;
+  return "Ch. "+number+" - "+name;
+}
 export async function chapters(input) {
   const id = sourceId(source, input?.binding?.externalWorkId);
   if (!cleanId(id)) throw new Error("MangaAll invalid work ID");
@@ -93,7 +111,7 @@ export async function chapters(input) {
     seen.add(chapterId);
     items.push({
       providerChapterId: source + ":" + (row.source == null || row.source === "user" ? "uploads" : "chapters") + ":" + chapterId,
-      rawLabel: "Ch. " + number + (title ? " " + title : ""),
+      rawLabel: mangaDotChapterLabel(number,title),
       rawNumber: number, title, language: chapterLanguage,
       scanlationGroup, releaseDateMillis: dateMillis(row.date_added),
     });
