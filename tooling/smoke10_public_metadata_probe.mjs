@@ -46,7 +46,7 @@ function summarize(items){
       v.count++;
       if(v.samples.length<2){
         // Only numeric/title punctuation structure, not chapter title text.
-        v.samples.push({number:item.rawNumber,pattern:title.replace(/[\p{L}]+/gu,"L").slice(0,80)});
+        v.samples.push({number:item.rawNumber,pattern:/^\(\d+[A-Za-z]{1,4}\d+[A-Za-z]{1,4}\)$/.test(title)?title:title.replace(/[\p{L}]+/gu,"L").slice(0,80)});
       }
     }
   }
@@ -66,7 +66,7 @@ await Promise.all([
       if(!/^\/api\/search$|^\/api\/manga\/[1-9][0-9]{0,15}\/chapters\/list$/.test(pathname))throw Error("ROUTE");
       return JSON.stringify(await request(source,pathname==="/api/search"?"SEARCH":"INVENTORY",url,method,JSON.parse(headers),body));
     }}};
-    for(const title of ["The Fable","A Business Proposal"]){
+    for(const title of ["The Fable"]){
       if(stopped.has(source))break;
       await step(source,title,async()=>{
         const found=await dot.lookup({titles:[title],requestedLanguage:"en"});
@@ -80,5 +80,27 @@ await Promise.all([
       });
     }
     delete globalThis.tsuzuki;
+  })(),
+  (async()=>{
+    const source="kitsu";
+    for(const id of ["54237","54334"]){
+      if(stopped.has(source))break;
+      await step(source,id,async()=>{
+        const res=await request(source,"DETAIL",origins[source]+"/api/edge/manga/"+id+"?include=mangaStaff.person","GET",{Accept:"application/vnd.api+json"});
+        if(res.statusCode!==200) return {status:res.statusCode};
+        const j=JSON.parse(res.body),d=j.data;
+        const included=Array.isArray(j.included)?j.included:[];
+        const rel=Object.keys(d?.relationships??{}).filter(k=>/staff/i.test(k));
+        const credits=included.filter(x=>/staff/i.test(x.type??"")).map(x=>({
+          role:x.attributes?.role??null,
+          personRef:x.relationships?.person?.data?.type??null,
+          verifiedOwner:["media","manga"].some(k=>x.relationships?.[k]?.data?.id===id)
+        }));
+        return {idMatches:d?.id===id,relationshipNames:rel,
+          relationshipData:rel.map(k=>({key:k,rows:Array.isArray(d.relationships[k].data)?d.relationships[k].data.length:null})),
+          includedTypes:[...new Set(included.map(x=>x.type))],credits};
+      });
+    }
   })()
 ]);
+
