@@ -64,7 +64,44 @@ export async function runWebtoonFixtures(assert,createWebtoonAdapter,createManga
   mode="foreign";await rejects(()=>web.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/invalid API response/);
   mode="wrong-episode";await rejects(()=>web.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/invalid API response/);
   mode="wrong-work";await rejects(()=>web.chapters({binding}),/invalid API response/);
-  await rejects(()=>web.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1}),/invalid API response/);
+  const unverified=(await web.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1})).items[0];
+  check(unverified.detailOutcome==="DETAIL_FAILED"&&!unverified.authors&&!unverified.aliases&&!unverified.coverageOutcome,
+    "wrong native detail cannot contribute identity or coverage evidence");
+  // Two exact search hits: one malformed detail must not erase the valid one.
+  const siblingCalls=[];
+  const sibling=createWebtoonAdapter(async url=>{
+    siblingCalls.push(url);
+    if(url.includes("/search?"))return '<ul class="webtoon_list"><li><a href="'+listUrl("en")+'"><p class="title">Fixture</p></a></li>'+
+      '<li><a href="'+host+'/en/action/broken/list?title_no=99"><p class="title">Fixture</p></a></li></ul>';
+    if(url.includes("title_no=1571"))return meta(listUrl("en"))+'<h1 class="subj">Fixture</h1><a class="author">Writer</a><ul>'+entry("en",3,"Episode 2")+"</ul>";
+    return "<html>malformed work detail</html>";
+  });
+  const siblings=await sibling.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1});
+  check(siblings.items.length===2&&siblings.items[0].coverageOutcome==="OBSERVED"&&
+    siblings.items[1].detailOutcome==="DETAIL_FAILED"&&!siblings.items[1].authors,
+    "one malformed detail preserves independent verified sibling");
+  const deniedCalls=[];
+  const denied=createWebtoonAdapter(async url=>{
+    deniedCalls.push(url);
+    if(url.includes("/search?"))return '<ul class="webtoon_list"><li><a href="'+listUrl("en")+'"><p class="title">Fixture</p></a></li>'+
+      '<li><a href="'+host+'/en/action/other/list?title_no=99"><p class="title">Fixture</p></a></li></ul>';
+    const error=Error("MangaAll HTTP 403");error.httpStatus=403;throw error;
+  });
+  await rejects(()=>denied.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1}),/HTTP 403/);
+  check(deniedCalls.length===2,"access denial remains terminal for entire lookup");
+  // Some list layouts use an unclassed, nested page-number anchor.
+  const plainNavigation=createWebtoonAdapter(async url=>{
+    const page=Number(/[?&]page=(\d+)/.exec(url)[1]);
+    if(page===1)return meta(listUrl("en"))+"<ul>"+entry("en",1,"Episode 1")+'</ul><a href="'+listUrl("en",2).replaceAll("&","&amp;")+'"><span>2</span></a>';
+    return meta(listUrl("en"))+"<ul>"+entry("en",2,"Episode 2")+"</ul>";
+  });
+  const firstPlain=await plainNavigation.chapters({binding});
+  check(firstPlain.nextCursor==="2","unclassed same-work page numbers preserve continuation");
+  const secondPlain=await plainNavigation.chapters({binding,cursor:firstPlain.nextCursor});
+  check(secondPlain.items.length===1&&secondPlain.nextCursor===null,"complete explicit terminal page");
+  const unrelatedNavigation=createWebtoonAdapter(async()=>meta(listUrl("en"))+
+    '<ul>'+entry("en",1,"Episode 1")+'</ul><a href="'+host+'/en/action/other/list?title_no=99&amp;page=2"><span>2</span></a>');
+  check((await unrelatedNavigation.chapters({binding})).nextCursor===null,"foreign work page not treated as continuation");
   mode="invalid-inventory";
   const incomplete=await router.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1});
   const verified=incomplete.items[0];
