@@ -47,6 +47,28 @@ function textByClass(html,classes,tags="h1|h3|p|span|div|a"){
   }
   return [...new Set(result)];
 }
+function creatorNames(html){
+  // The work's own creator dialog exposes one adjacent role/name pair per
+  // contributor. Recommended works also contain .author and .title elements.
+  const result=[];
+  for(const m of html.matchAll(/<div\b([^>]*)>/gi)){
+    if(!cls(attrs(m[1]),"_authorInnerContent"))continue;
+    const start=m.index+m[0].length;
+    let depth=1,end=-1;
+    for(const tag of html.slice(start).matchAll(/<\/?div\b[^>]*>/gi)){
+      depth+=tag[0].startsWith("</")?-1:1;
+      if(depth===0){end=start+tag.index;break;}
+    }
+    if(end<0)return [];
+    const inner=html.slice(start,end);
+    for(const pair of inner.matchAll(/<p\b([^>]*)>([^<>]*)<\/p\s*>\s*<h3\b([^>]*)>([^<>]*)<\/h3\s*>/gi)){
+      if(!cls(attrs(pair[1]),"by")||!cls(attrs(pair[3]),"title"))continue;
+      const role=label(pair[2]),name=label(pair[4],128);
+      if(role&&/^(?:Written by|Art by|Adapted by|Original work by)$/i.test(role)&&name)result.push(name);
+    }
+  }
+  return [...new Set(result)].slice(0,8);
+}
 function anchors(html){
   return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)].map(m=>({a:attrs(m[1]),inner:m[2]}));
 }
@@ -203,7 +225,8 @@ export function createWebtoonAdapter(get=createWebtoonPublicTransport()){
         const official=textByClass(details,["subj"],"h1|h3")[0];
         if(!official||!exactLookupTitleMatches([name],official))invalid();
         item.title=official;item.aliases=official===name?[]:[name];
-        item.authors=textByClass(details,["author"],"a|span").filter(v=>v.length<=128).slice(0,8);
+        const credits=creatorNames(details);
+        item.authors=credits.length?credits:textByClass(details,["author"],"a|span").filter(v=>v.length<=128).slice(0,8);
         item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
         if(input.coverageEvidenceVersion===1){
           // Verified bibliography and public episode inventory are independent.

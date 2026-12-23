@@ -25,7 +25,8 @@ export async function runWebtoonFixtures(assert,createWebtoonAdapter,createManga
     if(url.includes("/search?"))return '<ul class="webtoon_list"><li><a href="'+listUrl(lang)+'"><p class="title">Fixture</p></a></li><li><a href="'+host+'/'+lang+'/canvas/unrelated/list?title_no=99"><p class="title">Fixture sequel</p></a></li></ul>';
     if(url.includes("/list?")){
       if(mode==="wrong-work")return meta(host+"/en/action/other/list?title_no=99");
-      const head=meta(listUrl(lang))+'<h1 class="subj">Fixture</h1><a class="author">Writer</a>';
+      const credits=mode==="credits"?'<div class="ly_creator_in _authorInnerContent"><p class="by">Written by</p><h3 class="title">Writer</h3><div class="sns_area"></div><p class="desc">Biography</p><p class="by">Art by</p>\n<h3 class="title">Artist</h3><p class="by">Original work by</p><h3 class="title">Original &amp; Co</h3><p class="by">Written by</p><h3 class="title">Writer</h3></div><p class="by">Written by</p><h3 class="title">Unrelated author</h3>':"";
+      const head=meta(listUrl(lang))+'<h1 class="subj">Fixture</h1><a class="author">Writer</a>'+credits;
       if(mode==="invalid-inventory")return head+'<li class="_episodeItem" data-episode-no="3"></li>';
       if(url.endsWith("page=1"))return head+"<ul>"+entry(lang,3,lang==="es"?"Episodio 2":"Episode 2")+entry(lang,4,"Episode 3",true)+'</ul><a class="pg_next" href="'+listUrl(lang,2).replaceAll("&","&amp;")+'">Next</a>';
       return head+"<ul>"+entry(lang,2,lang==="es"?"Episodio 1":"Episode 1")+entry(lang,1,"Prologue")+"</ul>";
@@ -57,6 +58,9 @@ export async function runWebtoonFixtures(assert,createWebtoonAdapter,createManga
   await rejects(()=>web.lookup({titles:["Fixture"],requestedLanguage:"pt-br"}),/unsupported language/);
   await rejects(()=>web.chapters({binding:{...binding,facetId:"es"}}),/invalid work ID/);
   await rejects(()=>web.pages({binding,providerChapterId:"webtoon:en:action:other:1571:3"}),/invalid API response/);
+  mode="credits";
+  const withCredits=await router.lookup({titles:["Fixture"],requestedLanguage:"en",coverageEvidenceVersion:1});
+  check(JSON.stringify(withCredits.items[0].authors)===JSON.stringify(["Writer","Artist","Original & Co"]),"native creator dialog keeps distinct credits; ignores unrelated roles");
   mode="foreign";await rejects(()=>web.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/invalid API response/);
   mode="wrong-episode";await rejects(()=>web.pages({binding,providerChapterId:binding.externalWorkId+":3"}),/invalid API response/);
   mode="wrong-work";await rejects(()=>web.chapters({binding}),/invalid API response/);
