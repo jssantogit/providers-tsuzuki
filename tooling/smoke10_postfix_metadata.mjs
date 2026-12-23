@@ -51,7 +51,8 @@ function summarize(items){
     }
   }
   const normalized=items.filter(x=>x.rawLabel==="Ch. "+x.rawNumber||x.rawLabel.startsWith("Ch. "+x.rawNumber+" - ")).length;
-  return {normalized,shapes,prefixes,rows:items.length,numbered:items.filter(x=>Number.isFinite(x.rawNumber)).length,
+  const uncommon=items.filter(x=>!(x.rawLabel==="Ch. "+x.rawNumber||x.rawLabel.startsWith("Ch. "+x.rawNumber+" - "))).slice(0,30).map(x=>({number:x.rawNumber,label:x.rawLabel.replace(/[\p{L}]+/gu,"L").slice(0,100),title:x.title?.replace(/[\p{L}]+/gu,"L").slice(0,80)}));
+  return {uncommon,normalized,shapes,prefixes,rows:items.length,numbered:items.filter(x=>Number.isFinite(x.rawNumber)).length,
     unidentifiedLanguage:items.filter(x=>x.language==null).length,
     duplicateNumbers:items.filter(x=>Number.isFinite(x.rawNumber)).length-new Set(items.filter(x=>Number.isFinite(x.rawNumber)).map(x=>x.rawNumber)).size};
 }
@@ -67,7 +68,7 @@ await Promise.all([
       if(!/^\/api\/search$|^\/api\/manga\/[1-9][0-9]{0,15}\/chapters\/list$/.test(pathname))throw Error("ROUTE");
       return JSON.stringify(await request(source,pathname==="/api/search"?"SEARCH":"INVENTORY",url,method,JSON.parse(headers),body));
     }}};
-    for(const title of ["The Fable","A Business Proposal"]){
+    for(const title of ["Usogui","Your Throne"]){
       if(stopped.has(source))break;
       await step(source,title,async()=>{
         const found=await dot.lookup({titles:[title],requestedLanguage:"en"});
