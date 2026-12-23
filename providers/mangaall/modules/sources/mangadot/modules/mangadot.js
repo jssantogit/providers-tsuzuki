@@ -71,7 +71,20 @@ function mangaDotChapterLabel(number,title){
   if(!title||!Number.isInteger(number))return raw;
   if(number>0&&/^\(1r0n\)$/i.test(title))return "Ch. "+number;
   const repeated=/^(\d{1,6})\.\s+(.+)$/u.exec(title);
-  if(!repeated||Number(repeated[1])!==number)return raw;
+  if(!repeated){
+    // Native chapter_number and chapter_title are separate fields. Preserve
+    // a title that begins with quotes, non-Latin letters, question marks,
+    // or a numeric phrase; never reinterpret a second explicit ordinal.
+    if(number<=0||/\b(?:part|pt|volume|vol|season|extra|special|prologue|epilogue|one.?shot|bonus|omake|interlude|side\s+story|notice|announcement|preview|chapter|ch|episode|ep|parte|tomo|temporada|capitulo)\b/i.test(title)||
+       /\[deleted\]/i.test(title))return raw;
+    if(/^\d+(?::\d+)?\s+\p{L}/u.test(title))return "Ch. "+number+" - “"+title+"”";
+    if(/^["“][^"”]+["”]/u.test(title)||/^\?+(?:\s+\?+)*$/.test(title)||
+       (/^[^\x00-\x7f]/u.test(title)&&/^\p{L}/u.test(title)&&!/\p{N}/u.test(title))){
+      return "Ch. "+number+" - "+title;
+    }
+    return raw;
+  }
+  if(Number(repeated[1])!==number)return raw;
   const name=repeated[2].trim();
   if(number===0&&/^prologue$/i.test(name))return "Ch. 0 - Prologue";
   if(number<=0||!/^\p{L}/u.test(name)||
