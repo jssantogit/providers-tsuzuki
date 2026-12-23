@@ -1,0 +1,30 @@
+name: Smoke11 provider inventory contracts (offline)
+
+on:
+  push:
+    branches:
+      - fix/smoke11-provider-inventory-20261223
+
+permissions:
+  contents: read
+
+jobs:
+  inventory-contracts:
+    name: Current candidate source and entrypoint regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm immutable publication artifacts and scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code b531e20b0880f40df83c8098c790cd22bde1c791 -- dist repository providers/mangafire providers/mangaall/manifest.json review
+          node tooling/verify_index.mjs
+      - name: Exercise direct adapters and actual MangaALL entrypoint
+        run: npm run test:mangaall-expansion
