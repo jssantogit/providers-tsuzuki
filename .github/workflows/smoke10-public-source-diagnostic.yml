@@ -1,0 +1,20 @@
+name: Smoke10 bounded source metadata diagnostics
+on:
+  push:
+    branches: ['diagnostic/smoke10-public-source-20261223']
+    paths: ['tooling/smoke10_public_metadata_probe.mjs', '.github/workflows/smoke10-public-source-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: One-shot public metadata and transport evidence only
+        run: node tooling/smoke10_public_metadata_probe.mjs
