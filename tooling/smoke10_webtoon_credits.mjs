@@ -19,7 +19,9 @@ for(const [title,url] of pages){
   const markers=tags.filter(m=>role.test(text(m[3]))).map(m=>({index:m.index,role:text(m[3]),tag:m[1],class:attrs(m[2])}));
   const structures=markers.map(m=>{
     const following=tags.find(x=>x.index>m.index&&x.index-m.index<600&&!role.test(text(x[3]))&&/^[\p{L}\p{N} ._'-]{1,100}$/u.test(text(x[3])));
-    return {role:m.role,roleTag:m.tag,roleClass:m.class,nameTag:following?.[1]??null,nameClass:following?attrs(following[2]):null,name:following?text(following[3]):null};
+    const gap=following?html.slice(m.index,following.index).replace(/>[^<>]+</g,"><").slice(0,600):null;
+    const preceding=html.slice(Math.max(0,m.index-300),m.index).replace(/>[^<>]+</g,"><").slice(-300);
+    return {gap,preceding,role:m.role,roleTag:m.tag,roleClass:m.class,nameTag:following?.[1]??null,nameClass:following?attrs(following[2]):null,name:following?text(following[3]):null};
   });
   const authorTags=tags.filter(m=>attrs(m[2])?.split(/\s+/).includes("author")).map(m=>({tag:m[1],class:attrs(m[2]),text:text(m[3]).slice(0,128)})).slice(0,8);
   console.log("CREDIT_PROBE|"+JSON.stringify({title,structures,authorTags}));
