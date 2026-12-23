@@ -2,7 +2,7 @@
 const BASE = "/api/v2";
 const safeId = (value) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const object = (value) => value != null && typeof value === "object" && !Array.isArray(value);
-const requireValue = (condition, reason) => { if (!condition) throw new Error(reason); };
+const requireValue = (condition, reason) => { if (!condition) throw new SyntaxError("MangaFire v2 " + reason); };
 const languages = new Set(["en", "pt-br", "pt", "es"]);
 
 export function v2Route(operation, { id, language, page = 1, title } = {}) {
@@ -14,7 +14,7 @@ export function v2Route(operation, { id, language, page = 1, title } = {}) {
   }
   switch (operation) {
     case "search":
-      requireValue(typeof title === "string" && title.trim().length > 0, "INVALID_TITLE");
+      requireValue(typeof title === "string" && title.trim().length > 0 && title.trim().length <= 1024, "INVALID_TITLE");
       return { path: BASE + "/titles", query: { keyword: title.trim(), "languages[]": language, page, limit: 20 } };
     case "detail":
       return { path: BASE + "/titles/" + encodeURIComponent(id), query: {} };
@@ -58,11 +58,16 @@ export function normalizeV2(operation, response, { id, page = 1, language } = {}
   }
   if (operation === "inventory") {
     requireValue(Array.isArray(data) && data.length <= 200 && languages.has(language), "INVENTORY_SHAPE");
+    const seen = new Set();
     const items = data.map(row => {
       requireValue(object(row) && safeId(row.id) && typeof row.number === "number" &&
         Number.isFinite(row.number) && row.number >= 0, "CHAPTER_SHAPE");
+      requireValue(!seen.has(row.id), "DUPLICATE_CHAPTER_ID");
+      seen.add(row.id);
       requireValue(row.language == null || row.language === language, "CHAPTER_LANGUAGE_CONFLICT");
       requireValue(row.titleHid == null || row.titleHid === id, "CHAPTER_WORK_CONFLICT");
+      requireValue(row.created_at == null || (Number.isSafeInteger(row.created_at) && row.created_at >= 0), "CHAPTER_DATE");
+      requireValue(row.createdAt == null || row.createdAt === row.created_at, "CHAPTER_DATE_CONFLICT");
       return { ...row, ...(row.created_at == null ? {} : { createdAt: row.created_at }) };
     });
     return { items, meta: pagination(meta, page) };
@@ -70,7 +75,7 @@ export function normalizeV2(operation, response, { id, page = 1, language } = {}
   if (operation === "pages") {
     requireValue(object(data) && object(data.pages) && Array.isArray(data.pages.items), "PAGES_SHAPE");
     requireValue(data.id == null || data.id === id, "PAGE_ID_CONFLICT");
-    requireValue(data.language == null || data.language === language, "PAGE_LANGUAGE_CONFLICT");
+    requireValue(language == null || data.language == null || data.language === language, "PAGE_LANGUAGE_CONFLICT");
     const rows = data.pages.items;
     requireValue(rows.length > 0 && rows.length <= 5000 &&
       rows.every(row => object(row) && typeof row.url === "string" && row.url.startsWith("https://")), "PAGE_ITEMS");
