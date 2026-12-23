@@ -51,7 +51,11 @@ function summarize(items){
     }
   }
   const normalized=items.filter(x=>x.rawLabel==="Ch. "+x.rawNumber||x.rawLabel.startsWith("Ch. "+x.rawNumber+" - ")).length;
-  const uncommon=items.filter(x=>!(x.rawLabel==="Ch. "+x.rawNumber||x.rawLabel.startsWith("Ch. "+x.rawNumber+" - "))).slice(0,30).map(x=>({number:x.rawNumber,label:x.rawLabel.replace(/[\p{L}]+/gu,"L").slice(0,100),title:x.title?.replace(/[\p{L}]+/gu,"L").slice(0,80)}));
+  const uncommon=items.filter(x=>{
+    const title=x.title??"";
+    return x.rawNumber===0||(!Number.isInteger(x.rawNumber)&&/\.0\d/.test(String(x.rawNumber)))||
+      (!/^[a-z]/i.test(title.normalize("NFD").replace(/\p{M}/gu,""))&&title!==String(x.rawNumber));
+  }).slice(0,60).map(x=>({number:x.rawNumber,title:x.title?.slice(0,80),label:x.rawLabel.slice(0,100)}));
   return {uncommon,normalized,shapes,prefixes,rows:items.length,numbered:items.filter(x=>Number.isFinite(x.rawNumber)).length,
     unidentifiedLanguage:items.filter(x=>x.language==null).length,
     duplicateNumbers:items.filter(x=>Number.isFinite(x.rawNumber)).length-new Set(items.filter(x=>Number.isFinite(x.rawNumber)).map(x=>x.rawNumber)).size};
