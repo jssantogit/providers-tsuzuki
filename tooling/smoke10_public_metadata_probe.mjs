@@ -31,15 +31,26 @@ async function request(source,operation,url,method="GET",headers={},body,read=tr
   return {statusCode:status,body:text};
 }
 function summarize(items){
-  const shapes={};
+  const shapes={},prefixes={};
   for(const item of items){
     const title=item.title??"";
     const num=String(item.rawNumber);
     const shape=!title?"EMPTY":title===num?"REPEATED_NUMBER":/^[0-9]+$/.test(title)?"OTHER_INTEGER":/^[0-9]+[.:]/.test(title)?"NUMERIC_PREFIX":/^\(/.test(title)?"PARENTHESIZED":/^\[/.test(title)?"BRACKETED":/^[^\p{L}\p{N}]/u.test(title)?"PUNCTUATION_PREFIX":/^(chapter|ch\.?|episode)\s*\d/i.test(title)?"CHAPTER_MARKER":/^[\p{L}]/u.test(title)?"LETTER_PREFIX":"OTHER";
     const key=shape+":"+(Number.isInteger(item.rawNumber)?"INTEGER":"FRACTION");
     shapes[key]=(shapes[key]??0)+1;
+    if(shape==="PARENTHESIZED"||shape==="NUMERIC_PREFIX"){
+      const p=/^\(\s*(\d+(?:\.\d+)?)\s*\)$/.exec(title);
+      const n=/^(\d+(?:\.\d+)?)[.:]\s*(.*)$/.exec(title);
+      const kind=p?"PAREN_NUMBER_"+(Number(p[1])===item.rawNumber?"SAME":"DIFFERENT"):n?"PREFIX_"+(Number(n[1])===item.rawNumber?"SAME":"DIFFERENT")+"_"+(n[2]?"TITLE":"EMPTY"):"OTHER_PAREN";
+      const v=prefixes[kind]??={count:0,samples:[]};
+      v.count++;
+      if(v.samples.length<2){
+        // Only numeric/title punctuation structure, not chapter title text.
+        v.samples.push({number:item.rawNumber,pattern:title.replace(/[\p{L}]+/gu,"L").slice(0,80)});
+      }
+    }
   }
-  return {shapes,rows:items.length,numbered:items.filter(x=>Number.isFinite(x.rawNumber)).length,
+  return {shapes,prefixes,rows:items.length,numbered:items.filter(x=>Number.isFinite(x.rawNumber)).length,
     unidentifiedLanguage:items.filter(x=>x.language==null).length,
     duplicateNumbers:items.filter(x=>Number.isFinite(x.rawNumber)).length-new Set(items.filter(x=>Number.isFinite(x.rawNumber)).map(x=>x.rawNumber)).size};
 }
@@ -48,23 +59,6 @@ async function step(source,name,fn){
   catch(e){report(source,name,{outcome:"FAILED",httpStatus:Number.isInteger(e?.httpStatus)?e.httpStatus:null,error:stopped.has(source)?"STOPPED":e?.message==="BODY_BUDGET"?"BODY_BUDGET":"ADAPTER_REJECTED"});}
 }
 await Promise.all([
-  (async()=>{
-    const source="webcomics";
-    const adapter=createWebcomicsAdapter(async(route,facet,body)=>{
-      const res=await request(source,route,origins[source]+"/api/web/v4/book/"+route,"POST",{Accept:"application/json","Content-Type":"application/json",Origin:"https://webcomicsapp.com",Referer:"https://webcomicsapp.com/",lang:"0"},JSON.stringify(body));
-      if(res.statusCode!==200)throw Error("HTTP");
-      const j=JSON.parse(res.body);
-      if(j.code!==1000||!j.data)throw Error("API");
-      if(route==="chapter/list"&&Array.isArray(j.data.list)){
-        report(source,"INVENTORY_SHAPE",{rows:j.data.list.length,free:j.data.list.filter(x=>x.is_pay===false).length,missingPay:j.data.list.filter(x=>typeof x.is_pay!=="boolean").length,invalidIndex:j.data.list.filter(x=>!Number.isSafeInteger(x.index)).length});
-      }
-      return j.data;
-    });
-    await step(source,"lookup",async()=>{
-      const found=await adapter.lookup({titles:["Once Upon a time in Spirit Sword Mountain"],requestedLanguage:"en",coverageEvidenceVersion:1});
-      return {rows:found.items.length,verified:found.items.filter(x=>x.detailOutcome?.startsWith("VERIFIED")).length,coverage:found.items.filter(x=>x.coverageOutcome).map(x=>({status:x.coverageOutcome,observed:x.coverageObservedCount??null,hasMore:x.coverageHasMore??null}))};
-    });
-  })(),
   (async()=>{
     const source="mangadot";
     globalThis.tsuzuki={http:{request:async(method,url,headers,body)=>{
@@ -86,26 +80,5 @@ await Promise.all([
       });
     }
     delete globalThis.tsuzuki;
-  })(),
-  (async()=>{
-    const source="kitsu";
-    for(const id of ["54237","54334"]){
-      if(stopped.has(source))break;
-      await step(source,id,async()=>{
-        const res=await request(source,"DETAIL",origins[source]+"/api/edge/manga/"+id+"?include=staff.person","GET",{Accept:"application/vnd.api+json"});
-        if(res.statusCode!==200) return {status:res.statusCode};
-        const j=JSON.parse(res.body),d=j.data;
-        const included=Array.isArray(j.included)?j.included:[];
-        const rel=Object.keys(d?.relationships??{}).filter(k=>/staff/i.test(k));
-        const credits=included.filter(x=>/staff/i.test(x.type??"")).map(x=>({
-          role:x.attributes?.role??null,
-          personRef:x.relationships?.person?.data?.type??null,
-          verifiedOwner:["media","manga"].some(k=>x.relationships?.[k]?.data?.id===id)
-        }));
-        return {idMatches:d?.id===id,relationshipNames:rel,
-          relationshipData:rel.map(k=>({key:k,rows:Array.isArray(d.relationships[k].data)?d.relationships[k].data.length:null})),
-          includedTypes:[...new Set(included.map(x=>x.type))],credits};
-      });
-    }
   })()
 ]);
