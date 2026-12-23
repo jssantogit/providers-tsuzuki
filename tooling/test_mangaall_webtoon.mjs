@@ -88,6 +88,38 @@ export async function runWebtoonFixtures(assert,createWebtoonAdapter,createManga
   check((await long.pages({binding,providerChapterId:binding.externalWorkId+":415"})).pages.length===1,
     "late episode in a 415-episode work resolves through actual public row");
   check(longCalls.length===3&&longCalls[1].endsWith("page=42"),"long series membership uses bounded page hint");
+  // A real provider may ignore sort=oldest. A requested older episode in a
+  // long descending work must still be found by public membership, not an
+  // invented viewer URL or a full re-download.
+  const descendingCalls=[];
+  const descending=createWebtoonAdapter(async url=>{
+    descendingCalls.push(url);
+    if(url.includes("/list?")){
+      const page=Number(/[?&]page=(\d+)/.exec(url)[1]),first=415-(page-1)*10;
+      const items=Array.from({length:Math.max(0,Math.min(10,first))},(_,i)=>entry("en",first-i,"Episode "+(first-i),first-i===2));
+      return meta(listUrl("en"))+"<ul>"+items.join("")+"</ul>"+
+        (page<42?'<a class="pg_next" href="'+listUrl("en",page+1).replaceAll("&","&amp;")+'">Next</a>':"");
+    }
+    if(url.includes("/viewer?"))return meta(viewer("en",1))+'<div id="_imageList"><img data-url="'+cdn+'/panel.jpg"></div>';
+    throw Error("unexpected URL");
+  });
+  check((await descending.pages({binding,providerChapterId:binding.externalWorkId+":1"})).pages.length===1,
+    "old episode in descending 415-episode public list resolves via exact row");
+  check(descendingCalls.length===3&&descendingCalls[1].endsWith("page=42"),"descending membership uses bounded page hint");
+  const beforeLocked=descendingCalls.filter(u=>u.includes("/viewer?")).length;
+  await rejects(()=>descending.pages({binding,providerChapterId:binding.externalWorkId+":2"}),/not available/);
+  check(descendingCalls.filter(u=>u.includes("/viewer?")).length===beforeLocked,"descending locked row never triggers viewer request");
+  let repeatedCalls=0;
+  const repeatedDescending=createWebtoonAdapter(async()=>{
+    repeatedCalls++;
+    return meta(listUrl("en"))+"<ul>"+entry("en",415,"Episode 415")+
+      entry("en",414,"Episode 414")+'</ul><a class="pg_next" href="'+listUrl("en",2).replaceAll("&","&amp;")+'">Next</a>';
+  });
+  await rejects(()=>repeatedDescending.pages({binding,providerChapterId:binding.externalWorkId+":1"}),/invalid API response/);
+  check(repeatedCalls===2,"repeated descending page fails closed without a viewer or unbounded retry");
+  const contradictoryAccess=createWebtoonAdapter(async()=>meta(listUrl("en"))+"<ul>"+
+    entry("en",3,"Episode 2",true)+entry("en",3,"Episode 2")+"</ul>");
+  await rejects(()=>contradictoryAccess.chapters({binding}),/invalid API response/);
   const missingMarkup=createWebtoonAdapter(async()=>meta(listUrl("en"))+"<h1>Fixture</h1>");
   await rejects(()=>missingMarkup.chapters({binding}),/invalid API response/);
   const partialMarkup=createWebtoonAdapter(async()=>meta(listUrl("en"))+"<ul>"+
