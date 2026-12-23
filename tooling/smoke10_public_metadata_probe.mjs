@@ -3,9 +3,9 @@
 import {createWebtoonAdapter} from "../providers/mangaall/modules/sources/webtoon/reading.js";
 import {createWebcomicsAdapter} from "../providers/mangaall/modules/sources/webcomics/reading.js";
 import * as dot from "../providers/mangaall/modules/sources/mangadot/modules/mangadot.js";
-const limits={mangafire:2,webtoon:4,webcomics:6,mangadot:8};
+const limits={webcomics:10,mangadot:8,kitsu:4};
 const count={},stopped=new Set();
-const origins={mangafire:"https://mangafire.to",webtoon:"https://www.webtoons.com",webcomics:"https://official-website-api.webcomicsapp.com",mangadot:"https://mangadot.net"};
+const origins={webcomics:"https://official-website-api.webcomicsapp.com",mangadot:"https://mangadot.net",kitsu:"https://kitsu.app"};
 const report=(source,operation,data)=>console.log("SOURCE_PROBE|"+JSON.stringify({source,operation,...data}));
 function deny(status){return [401,403,429].includes(status);}
 async function request(source,operation,url,method="GET",headers={},body,read=true){
@@ -31,7 +31,15 @@ async function request(source,operation,url,method="GET",headers={},body,read=tr
   return {statusCode:status,body:text};
 }
 function summarize(items){
-  return {rows:items.length,numbered:items.filter(x=>Number.isFinite(x.rawNumber)).length,
+  const shapes={};
+  for(const item of items){
+    const title=item.title??"";
+    const num=String(item.rawNumber);
+    const shape=!title?"EMPTY":title===num?"REPEATED_NUMBER":/^[0-9]+$/.test(title)?"OTHER_INTEGER":/^[0-9]+[.:]/.test(title)?"NUMERIC_PREFIX":/^\(/.test(title)?"PARENTHESIZED":/^\[/.test(title)?"BRACKETED":/^[^\p{L}\p{N}]/u.test(title)?"PUNCTUATION_PREFIX":/^(chapter|ch\.?|episode)\s*\d/i.test(title)?"CHAPTER_MARKER":/^[\p{L}]/u.test(title)?"LETTER_PREFIX":"OTHER";
+    const key=shape+":"+(Number.isInteger(item.rawNumber)?"INTEGER":"FRACTION");
+    shapes[key]=(shapes[key]??0)+1;
+  }
+  return {shapes,rows:items.length,numbered:items.filter(x=>Number.isFinite(x.rawNumber)).length,
     unidentifiedLanguage:items.filter(x=>x.language==null).length,
     duplicateNumbers:items.filter(x=>Number.isFinite(x.rawNumber)).length-new Set(items.filter(x=>Number.isFinite(x.rawNumber)).map(x=>x.rawNumber)).size};
 }
@@ -40,28 +48,6 @@ async function step(source,name,fn){
   catch(e){report(source,name,{outcome:"FAILED",httpStatus:Number.isInteger(e?.httpStatus)?e.httpStatus:null,error:stopped.has(source)?"STOPPED":e?.message==="BODY_BUDGET"?"BODY_BUDGET":"ADAPTER_REJECTED"});}
 }
 await Promise.all([
-  (async()=>{
-    const source="mangafire";
-    await step(source,"homepage",()=>request(source,"HOME",origins[source]+"/","GET",{Accept:"text/html"},undefined,false).then(()=>({})));
-    if(!stopped.has(source))await step(source,"public_v2",()=>request(source,"UNSIGNED_V2_SEARCH",origins[source]+"/api/v2/titles?keyword=The%20Fable&page=1&limit=20","GET",{Accept:"application/json"},undefined,false).then(()=>({})));
-  })(),
-  (async()=>{
-    const source="webtoon";
-    const adapter=createWebtoonAdapter(async url=>{
-      const op=new URL(url).pathname.endsWith("/search")?"SEARCH":"INVENTORY";
-      const res=await request(source,op,url,"GET",{Accept:"text/html"});
-      if(res.statusCode!==200)throw Error("HTTP");
-      if(op==="SEARCH"){
-        // Counts only: distinguish absent search-result containers from invalid list markup.
-        report(source,"SEARCH_SHAPE",{knownMarkers:/webtoon_list|search_result|search_none|no_result/i.test(res.body),workLinks:(res.body.match(/\/list\?title_no=/g)??[]).length,bytes:Buffer.byteLength(res.body)});
-      }
-      return res.body;
-    });
-    await step(source,"lookup",async()=>{
-      const found=await adapter.lookup({titles:["The Makeup Remover"],requestedLanguage:"en",coverageEvidenceVersion:1});
-      return {rows:found.items.length,verified:found.items.filter(x=>x.detailOutcome?.startsWith("VERIFIED")).length,coverage:found.items.map(x=>x.coverageOutcome??"UNKNOWN")};
-    });
-  })(),
   (async()=>{
     const source="webcomics";
     const adapter=createWebcomicsAdapter(async(route,facet,body)=>{
@@ -75,8 +61,8 @@ await Promise.all([
       return j.data;
     });
     await step(source,"lookup",async()=>{
-      const found=await adapter.lookup({titles:["Spirit Sword Mountain"],requestedLanguage:"en",coverageEvidenceVersion:1});
-      return {rows:found.items.length,verified:found.items.filter(x=>x.detailOutcome?.startsWith("VERIFIED")).length,coverage:found.items.filter(x=>x.coverageOutcome).map(x=>x.coverageOutcome)};
+      const found=await adapter.lookup({titles:["Once Upon a time in Spirit Sword Mountain"],requestedLanguage:"en",coverageEvidenceVersion:1});
+      return {rows:found.items.length,verified:found.items.filter(x=>x.detailOutcome?.startsWith("VERIFIED")).length,coverage:found.items.filter(x=>x.coverageOutcome).map(x=>({status:x.coverageOutcome,observed:x.coverageObservedCount??null,hasMore:x.coverageHasMore??null}))};
     });
   })(),
   (async()=>{
@@ -100,5 +86,26 @@ await Promise.all([
       });
     }
     delete globalThis.tsuzuki;
+  })(),
+  (async()=>{
+    const source="kitsu";
+    for(const id of ["54237","54334"]){
+      if(stopped.has(source))break;
+      await step(source,id,async()=>{
+        const res=await request(source,"DETAIL",origins[source]+"/api/edge/manga/"+id+"?include=staff.person","GET",{Accept:"application/vnd.api+json"});
+        if(res.statusCode!==200) return {status:res.statusCode};
+        const j=JSON.parse(res.body),d=j.data;
+        const included=Array.isArray(j.included)?j.included:[];
+        const rel=Object.keys(d?.relationships??{}).filter(k=>/staff/i.test(k));
+        const credits=included.filter(x=>/staff/i.test(x.type??"")).map(x=>({
+          role:x.attributes?.role??null,
+          personRef:x.relationships?.person?.data?.type??null,
+          verifiedOwner:["media","manga"].some(k=>x.relationships?.[k]?.data?.id===id)
+        }));
+        return {idMatches:d?.id===id,relationshipNames:rel,
+          relationshipData:rel.map(k=>({key:k,rows:Array.isArray(d.relationships[k].data)?d.relationships[k].data.length:null})),
+          includedTypes:[...new Set(included.map(x=>x.type))],credits};
+      });
+    }
   })()
 ]);
