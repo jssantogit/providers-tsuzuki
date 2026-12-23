@@ -133,7 +133,11 @@ function episodeRows(html,w){
     if(!a["data-episode-no"]&&!cls(a,"_episodeItem"))continue;
     // A malformed identified episode cannot silently disappear from a complete inventory.
     if(a["data-episode-no"]&&!new RegExp("^"+NUM+"$").test(a["data-episode-no"]))invalid();
-    if(a["data-episode-no"])observed.push(Number(a["data-episode-no"]));
+    const explicitId=a["data-episode-no"];
+    if(explicitId){
+      if(seen.has(explicitId))invalid();
+      seen.add(explicitId);observed.push(Number(explicitId));
+    }
     // Explicit locked/app-only states are never delivered to native Reader.
     if(/(?:locked|fast_pass|daily_pass|ad_pass|app_only|ico_lock)/i.test((a.class??"")+" "+inner)||
        a["data-free"]==="false"||a["data-access"]==="paid")continue;
@@ -142,9 +146,11 @@ function episodeRows(html,w){
     const link=links[0];
     if(a["data-episode-no"]&&a["data-episode-no"]!==link.episode)invalid();
     const title=textByClass(inner,["subj","title"],"span|p|strong")[0];
-    if(!title||seen.has(link.episode))invalid();
-    seen.add(link.episode);
-    if(!a["data-episode-no"])observed.push(Number(link.episode));
+    if(!title)invalid();
+    if(!explicitId){
+      if(seen.has(link.episode))invalid();
+      seen.add(link.episode);observed.push(Number(link.episode));
+    }
     result.push({...link,title,rawNumber:episodeNumber(title)});
   }
   if(!observed.length)invalid(); // Changed markup is never proof of a complete empty inventory.
@@ -277,28 +283,32 @@ export function createWebtoonAdapter(get=createWebtoonPublicTransport()){
       // publish. Native episode numbers may have gaps: the computed page is
       // only a hint, and the returned public row is still mandatory.
       const min=Math.min(...first.observed),max=Math.max(...first.observed);
-      if(wanted>max&&first.observed.length>0){
+      if((wanted>max||wanted<min)&&first.observed.length>0){
+        // Some public lists ignore the requested oldest-first order. Infer
+        // direction from the wanted episode's position relative to page 1,
+        // then apply the same bounded membership search in either direction.
+        // A page hint is never an authorization to construct a viewer URL.
+        const ascending=wanted>max,distance=ascending?wanted-min:max-wanted;
+        const observedIds=new Set(first.observed);
         let lo=2,hi=MAX_LIST_PAGES;
-        let guess=Math.min(hi,Math.max(lo,Math.floor((wanted-min)/first.observed.length)+1));
+        let guess=Math.min(hi,Math.max(lo,Math.floor(distance/first.observed.length)+1));
         for(let attempt=0;attempt<8&&lo<=hi;attempt++){
           const found=await list(w,guess);
+          // A stale or repeated page makes the bounded ordering search
+          // inconclusive; never revisit the viewer through conflicting rows.
+          for(const id of found.observed){
+            if(observedIds.has(id))invalid();
+            observedIds.add(id);
+          }
           row=found.rows.find(r=>r.episode===episode);
           if(row)return imagePages(await get(row.url),w,episode);
           const low=Math.min(...found.observed),high=Math.max(...found.observed);
           if(wanted>=low&&wanted<=high)break; // no public row in this range
-          if(wanted<low)hi=guess-1;
+          const earlier=ascending?wanted<low:wanted>high;
+          if(earlier)hi=guess-1;
           else if(!found.more)break;
           else lo=guess+1;
           guess=Math.floor((lo+hi)/2);
-        }
-      }else if(wanted<min){
-        // If the site ignores the supported sort parameter, permit a small
-        // bounded continuation, not a full re-download on every Reader open.
-        for(let page=2;page<=4;page++){
-          const found=await list(w,page);
-          row=found.rows.find(r=>r.episode===episode);
-          if(row)return imagePages(await get(row.url),w,episode);
-          if(!found.more)break;
         }
       }
     }
