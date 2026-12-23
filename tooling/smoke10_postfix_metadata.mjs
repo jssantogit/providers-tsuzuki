@@ -25,7 +25,7 @@ async function request(source,operation,url,method="GET",headers={},body,read=tr
   if(status!==200||!read){await response.body?.cancel();return {statusCode:status,body:""};}
   const reader=response.body.getReader();let bytes=0,parts=[];
   try{
-    while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>(source==="mangadot"&&operation==="INVENTORY"?512*1024:192*1024)){await reader.cancel();throw Error("BODY_BUDGET");}parts.push(value);}
+    while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>(source==="mangadot"&&operation==="INVENTORY"?2*1024*1024:192*1024)){await reader.cancel();throw Error("BODY_BUDGET");}parts.push(value);}
   }finally{reader.releaseLock();}
   const text=new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(parts));
   return {statusCode:status,body:text};
