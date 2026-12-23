@@ -109,13 +109,14 @@ function episodeRows(html,w){
   for(const m of html.matchAll(/<li\b([^>]*)>([\s\S]*?)<\/li\s*>/gi)){
     const a=attrs(m[1]),inner=m[2];
     if(!a["data-episode-no"]&&!cls(a,"_episodeItem"))continue;
-    if(a["data-episode-no"]&&new RegExp("^"+NUM+"$").test(a["data-episode-no"]))
-      observed.push(Number(a["data-episode-no"]));
+    // A malformed identified episode cannot silently disappear from a complete inventory.
+    if(a["data-episode-no"]&&!new RegExp("^"+NUM+"$").test(a["data-episode-no"]))invalid();
+    if(a["data-episode-no"])observed.push(Number(a["data-episode-no"]));
     // Explicit locked/app-only states are never delivered to native Reader.
     if(/(?:locked|fast_pass|daily_pass|ad_pass|app_only|ico_lock)/i.test((a.class??"")+" "+inner)||
        a["data-free"]==="false"||a["data-access"]==="paid")continue;
     const links=anchors(inner).map(x=>viewerLink(x.a.href,w)).filter(Boolean);
-    if(links.length!==1)continue;
+    if(links.length!==1)invalid();
     const link=links[0];
     if(a["data-episode-no"]&&a["data-episode-no"]!==link.episode)invalid();
     const title=textByClass(inner,["subj","title"],"span|p|strong")[0];

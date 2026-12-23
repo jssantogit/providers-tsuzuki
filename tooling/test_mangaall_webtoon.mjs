@@ -76,6 +76,12 @@ export async function runWebtoonFixtures(assert,createWebtoonAdapter,createManga
   check(longCalls.length===3&&longCalls[1].endsWith("page=42"),"long series membership uses bounded page hint");
   const missingMarkup=createWebtoonAdapter(async()=>meta(listUrl("en"))+"<h1>Fixture</h1>");
   await rejects(()=>missingMarkup.chapters({binding}),/invalid API response/);
+  const partialMarkup=createWebtoonAdapter(async()=>meta(listUrl("en"))+"<ul>"+
+    entry("en",3,"Episode 2")+'<li class="_episodeItem" data-episode-no="5"><span class="subj">Episode 4</span></li></ul>');
+  await rejects(()=>partialMarkup.chapters({binding}),/invalid API response/);
+  const malformedEpisode=createWebtoonAdapter(async()=>meta(listUrl("en"))+"<ul>"+
+    entry("en",3,"Episode 2")+'<li class="_episodeItem locked" data-episode-no="invalid"></li></ul>');
+  await rejects(()=>malformedEpisode.chapters({binding}),/invalid API response/);
   const lockedViewer=createWebtoonAdapter(async url=>url.includes("/list?")
     ?meta(listUrl("en"))+"<ul>"+entry("en",3,"Episode 2")+"</ul>"
     :meta(viewer("en",3))+'<div id="_imageList" data-access="paid"><img data-url="'+cdn+'/panel.jpg"></div>');

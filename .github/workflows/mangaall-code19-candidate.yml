@@ -1,0 +1,29 @@
+name: MangaALL code19 offline candidate
+on:
+  push:
+    branches:
+      - research/mangafire-v2-contract-20261222
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Offline source regressions
+        run: |
+          node tooling/test_mangaall_webtoon.mjs
+          node tooling/test_mangaall_comikey_webcomics.mjs
+          node tooling/test_mangafire_v2_contract.mjs
+          node tooling/test_mangafire_v2_adapter.mjs
+          node tooling/test_mangafire_v2_authorized_bridge.mjs
+          python3 -m unittest discover -s tooling -p 'test_mangaall_code19_mangafire_overlay.py' -v
