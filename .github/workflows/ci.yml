@@ -729,12 +729,13 @@ jobs:
           retention-days: 7
 
   code18-candidate:
-    name: Code18 cumulative Provider package preflight (offline)
+    name: Historical code18 reviewed prepublication package (offline)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 5d4f91308a2eb0278a31d2d43b1d20bb7fe1fef8
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4

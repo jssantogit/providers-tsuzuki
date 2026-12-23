@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -19,6 +20,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Verify published code18 remains unchanged
+        run: |
+          git diff --exit-code 9f15f894d6b5a90ef7208a6f39876c14f1e5af67 -- dist repository providers/mangafire
+          echo '235b32887d0f255dadcb77033654fb3ba9c8515169c3be33b7a6de9b26a3f3aa  dist/providers/app.tsuzuki.mangaall-18.tsz' | sha256sum -c -
+          node tooling/verify_index.mjs
       - name: Offline source regressions
         run: |
           node tooling/test_mangaall_webtoon.mjs
