@@ -16,7 +16,14 @@ Run on the research branch:
 ```sh
 node tooling/test_mangafire_v2_contract.mjs
 node tooling/test_mangafire_v2_adapter.mjs
+node tooling/test_mangafire_v2_authorized_bridge.mjs
 ```
+
+## Host transport preparation
+
+Host candidate [54d562e](https://github.com/jssantogit/tsuzuki/commit/54d562eec8e5aed9c7864892961f2a5fb4b1dfeb) adds an internal bounded binary response path with opaque resources, no redirects or denial bodies, authenticated AES-GCM/raw-deflate/strict UTF-8 decoding, and v2 diagnostic route labels. It is not exposed to QuickJS and grants no new permissions. Host regressions are not compiled or run.
+
+The research client now also supports an injectable authorized host bridge: sends one request, checks status/encoding, calls the host-side decoder or reader only on success, releases handles, and normalizes verified JSON. The callback fixtures passed in the V8 assertion shim harness; no real credentials, signing, network or response decode is performed by the JS bridge.
 
 ## Remaining blocker
 
