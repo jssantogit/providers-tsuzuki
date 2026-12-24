@@ -3,8 +3,8 @@
   "id": "app.tsuzuki.mangaall",
   "name": "MangaAll",
   "version": {
-    "name": "0.7.6",
-    "code": 19
+    "name": "0.7.7",
+    "code": 20
   },
   "minHostApi": 2,
   "entrypoint": "main.js",

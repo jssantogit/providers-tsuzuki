@@ -1,0 +1,54 @@
+name: Smoke18 signed MangaALL package
+
+on:
+  push:
+    branches:
+      - fix/smoke18-mangafire-search-pagination-0e02
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build and sign smoke repository
+        env:
+          TSUZUKI_PROVIDER_SIGNING_KEY_PEM: ${{ secrets.TSUZUKI_PROVIDER_SIGNING_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          node tooling/test_mangafire_v2_contract.mjs
+          node tooling/verify_index.mjs
+          mkdir -p dist/providers
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          root = pathlib.Path('providers')
+          for manifest_path in sorted(root.glob('*/manifest.json')):
+              manifest = json.loads(manifest_path.read_text())
+              if manifest.get('publication') == 'development':
+                  continue
+              output = pathlib.Path('dist/providers') / f"{manifest['id']}-{manifest['version']['code']}.tsz"
+              subprocess.run(['python3', 'tooling/build_provider.py', str(manifest_path.parent), str(output)], check=True)
+          PY
+          python3 tooling/prepare_publication.py
+          node tooling/build_index.mjs
+          node tooling/sign_index.mjs
+          node tooling/verify_index.mjs
+      - name: Commit signed smoke index
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add repository/config.json dist
+          if git diff --cached --quiet; then
+            echo 'No publication changes.'
+            exit 0
+          fi
+          git commit -m "[smoke18] Sign MangaALL code20 search pagination fix"
+          git push

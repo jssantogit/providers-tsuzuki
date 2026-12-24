@@ -142,11 +142,21 @@ function failureOperation(source, error) {
   return allowed.includes(operation) ? { sourceHttpOperation: operation } : {};
 }
 
+const LOOKUP_FAILURE_REASONS = new Set([
+  "INVALID_LAST_PAGE", "INVALID_HAS_MORE", "SEARCH_SHAPE", "MISSING_PAGINATION",
+  "PAGINATION_CONFLICT", "TITLE_SHAPE", "HTTP_NOT_OK", "UNSUPPORTED_RESPONSE",
+]);
+
 function classifyLookupFailure(error) {
   const upstreamCode = error?.lookupFailureCode;
   if (LOOKUP_FAILURE_CODES.has(upstreamCode)) {
     const status = error?.lookupHttpStatus;
-    return { code: upstreamCode, status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null };
+    const reason = LOOKUP_FAILURE_REASONS.has(error?.lookupFailureReason) ? error.lookupFailureReason : null;
+    return {
+      code: upstreamCode,
+      status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
+      ...(reason ? { reason } : {}),
+    };
   }
   if (error?.challengeRequired === true) {
     const status = error?.httpStatus;
@@ -172,9 +182,12 @@ function allSourcesFailed(replies) {
   const firstStatus = failures[0].status;
   const status = code !== "UNCLASSIFIED_ERROR" && firstStatus !== null &&
     failures.every((entry) => entry.status === firstStatus) ? firstStatus : null;
+  const reason = failures.length === 1 && LOOKUP_FAILURE_REASONS.has(failures[0].reason)
+    ? failures[0].reason : null;
   return {
     items: [], nextCursor: null, lookupFailureCode: code,
     ...(status === null ? {} : { lookupHttpStatus: status }),
+    ...(reason ? { lookupFailureReason: reason } : {}),
   };
 }
 
@@ -390,6 +403,7 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
             const failure = new Error("MangaAll source lookup failed");
             failure.lookupFailureCode = page.lookupFailureCode;
             failure.lookupHttpStatus = page.lookupHttpStatus;
+            failure.lookupFailureReason = page.lookupFailureReason;
             throw failure;
           }
           if (!Array.isArray(page?.items) || page.items.length > MAX_PAGE_ITEMS ||
@@ -638,8 +652,10 @@ export function createMangaAllReading(adapters, enabledSources = SOURCE_IDS, obs
           : input;
         const response = await adapter.pages(request);
         if (response?.type === "page_failure") {
-          if (source !== "mangadex" ||
-              !MANGADEX_PAGE_FAILURE_STAGES.has(response.pageFailureStage) ||
+          const allowedStages = source === "mangadex"
+            ? MANGADEX_PAGE_FAILURE_STAGES
+            : source === "mangafire" ? new Set(["STALE_CHAPTER_MAPPING"]) : new Set();
+          if (!allowedStages.has(response.pageFailureStage) ||
               Object.keys(response).some(key => key !== "type" && key !== "pageFailureStage")) {
             throw new Error("MangaAll invalid page failure");
           }

@@ -36,7 +36,7 @@ def build(provider_dir: pathlib.Path, output: pathlib.Path):
     # Preserve historical package bytes and V1 compatibility for every older provider.
     carries_publication = (
         manifest.get("id") == "app.tsuzuki.mangaall"
-        and manifest.get("version", {}).get("code") in (16, 17, 18, 19)
+        and manifest.get("version", {}).get("code") in (16, 17, 18, 19, 20)
     )
     if carries_publication and (
         manifest.get("minHostApi", 0) < 2

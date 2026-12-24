@@ -460,10 +460,12 @@ function sourceLookupFailure(error) {
           /^MangaFire (lookup invalid items array|identity could not be verified from the source)$/.test(value)
         ? "INVALID_RESPONSE"
         : "UNCLASSIFIED_ERROR";
+  const reasonMatch = /^MangaFire v2 ([A-Z0-9_]+)$/.exec(value);
   return {
     items: [],
     nextCursor: null,
     lookupFailureCode: code,
+    ...(reasonMatch ? { lookupFailureReason: reasonMatch[1] } : {}),
     ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { lookupHttpStatus: status } : {}),
   };
 }
@@ -560,6 +562,16 @@ async function chapters(input) {
   };
 }
 
+async function currentChapterId(externalWorkId, language, requestedId) {
+  for (let page = 1; page <= 8; page++) {
+    const inventory = await chaptersForTitle(externalWorkId, language, page);
+    const items = Array.isArray(inventory?.items) ? inventory.items : [];
+    if (items.some((item) => String(item?.id) === requestedId)) return requestedId;
+    if (inventory?.meta?.hasNext !== true) return null;
+  }
+  return null;
+}
+
 async function pages(input) {
   const providerChapterId = cleanText(input?.providerChapterId);
   if (!providerChapterId) throw new Error("MangaFire page request is missing providerChapterId");
@@ -571,7 +583,19 @@ async function pages(input) {
     throw new Error("MangaFire chapter page request has no valid work binding");
   }
 
-  const response = await pagesForChapter(providerChapterId);
+  let response;
+  try {
+    response = await pagesForChapter(providerChapterId);
+  } catch (error) {
+    if (error?.httpStatus !== 404) throw error;
+    // A stored chapter id can outlive the v2 chapter namespace. Re-read the
+    // work inventory once and retry only when that same id is still published.
+    const currentId = await currentChapterId(externalWorkId, language, providerChapterId);
+    if (currentId == null) {
+      return { type: "page_failure", pageFailureStage: "STALE_CHAPTER_MAPPING" };
+    }
+    response = await pagesForChapter(currentId);
+  }
   const data = response?.data;
   if (!data || typeof data !== "object") {
     throw new Error("MangaFire pages response is missing chapter data");
