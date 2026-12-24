@@ -15,6 +15,7 @@ function languageFacet(value) {
 }
 const MAX_LOOKUP_TITLES = 3;
 const MAX_LOOKUP_RESULTS = 20;
+const MAX_LOOKUP_SOURCE_PAGES = 8;
 const MAX_ALIAS_DETAIL_LOOKUPS = 5;
 const MAX_COVERAGE_PROBES = 3;
 const MAX_ALIASES = 32;
@@ -284,6 +285,41 @@ async function sourceCoveragePreview(externalWorkId, language) {
   }
 }
 
+// A cursor is only a bounded continuation hint for this exact lookup input.
+// The non-cryptographic scope tag detects a changed query/facet; it grants no
+// access and cannot attest identity. Every returned candidate still goes
+// through exact source/title checks.
+function lookupScope(titles, language) {
+  const input = JSON.stringify([language, titles.map(cleanText)]);
+  let scope = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    scope = Math.imul(scope ^ input.charCodeAt(i), 16777619) >>> 0;
+  }
+  return scope.toString(16).padStart(8, "0");
+}
+
+function readLookupCursor(cursor, titles, language) {
+  if (cursor == null) return { titleIndex: 0, page: 1, matched: false };
+  const match = typeof cursor === "string"
+    ? /^mf-search:(en|pt-br|pt|es):([a-f0-9]{8}):([0-2]):([1-9][0-9]?):([01])$/.exec(cursor)
+    : null;
+  if (!match || match[1] !== language || match[2] !== lookupScope(titles, language) ||
+      Number(match[3]) >= titles.length || !cleanText(titles[Number(match[3])]) || Number(match[4]) < 2 ||
+      Number(match[4]) > MAX_LOOKUP_SOURCE_PAGES + 1) {
+    throw new Error("MangaFire lookup cursor is invalid");
+  }
+  // Keep a continuation at the bound, not a false completed lookup; the
+  // next attempt reports a closed failure before any network operation.
+  if (Number(match[4]) > MAX_LOOKUP_SOURCE_PAGES) {
+    throw new Error("MangaFire lookup page budget exhausted");
+  }
+  return { titleIndex: Number(match[3]), page: Number(match[4]), matched: match[5] === "1" };
+}
+
+function nextLookupCursor(titles, language, titleIndex, page, matched) {
+  return `mf-search:${language}:${lookupScope(titles, language)}:${titleIndex}:${page + 1}:${matched ? 1 : 0}`;
+}
+
 async function lookupUnchecked(input) {
   const language = languageFacet(input?.requestedLanguage);
   // Compatibility with strict older Host decoders: edition enrichment is
@@ -291,16 +327,20 @@ async function lookupUnchecked(input) {
   const includeDetailDiagnostics = input?.diagnosticsVersion === 1 || input?.diagnosticsVersion === 2;
   const includeEditorialDiagnostics = input?.diagnosticsVersion === 2 || input?.editorialEvidenceVersion === 1;
   const includeCoveragePreview = input?.coverageEvidenceVersion === 1;
-  const titles = Array.isArray(input?.titles) ? input.titles : [];
+  const titles = Array.isArray(input?.titles) ? input.titles.slice(0, MAX_LOOKUP_TITLES) : [];
+  const initial = readLookupCursor(input?.cursor, titles, language);
   const seen = new Set();
   const items = [];
   let detailLookups = 0;
 
-  for (const rawTitle of titles.slice(0, MAX_LOOKUP_TITLES)) {
-    const title = cleanText(rawTitle);
+  for (let titleIndex = initial.titleIndex; titleIndex < titles.length; titleIndex++) {
+    const title = cleanText(titles[titleIndex]);
     if (!title) continue;
+    const page = titleIndex === initial.titleIndex ? initial.page : 1;
+    const previouslyMatched = titleIndex === initial.titleIndex && initial.matched;
 
     if (/^https?:\/\//i.test(title)) {
+      if (page !== 1) throw new Error("MangaFire lookup cursor is invalid");
       const requestedId = titleIdFromSourceUrl(title);
       if (!requestedId) throw new Error("MangaFire URL must be an exact HTTPS title link");
       const details = await titleDetails(requestedId);
@@ -328,7 +368,8 @@ async function lookupUnchecked(input) {
       };
     }
 
-    const response = await searchTitles(title, language);
+    const response = await searchTitles(title, language, page);
+    const hasMore = response?.meta?.hasNext === true;
     const sourceHits = verifiedItems(response, "lookup");
     const query = normalizedTitle(title);
     const attestedMatches = new Set(
@@ -412,7 +453,7 @@ async function lookupUnchecked(input) {
       const contenders = items.filter((item) =>
         normalizedTitle(item.title) === query ||
         item.aliases.some((alias) => normalizedTitle(alias) === query));
-      const singleTrustedFacet = contenders.length === 1 &&
+      const singleTrustedFacet = !hasMore && !previouslyMatched && contenders.length === 1 &&
         input?.requestedLanguage === language &&
         includeEditorialDiagnostics &&
         ["VERIFIED_WITH_ALIASES", "VERIFIED_NO_ALIASES"].includes(contenders[0].detailOutcome) &&
@@ -429,9 +470,16 @@ async function lookupUnchecked(input) {
     // alternative. Discard their HIDs and spent optional detail budget before
     // searching the next provided spelling; never treat them as Reader proof.
     const relevant = items.filter((item) => lookupTitleMatches([title], item));
-    if (relevant.length > 0) {
-      items.splice(0, items.length, ...relevant);
-      break;
+    if (hasMore) {
+      // The router retains this source cursor independently of healthy
+      // siblings. An empty filtered page is not proof of absent matches.
+      return {
+        items: relevant,
+        nextCursor: nextLookupCursor(titles, language, titleIndex, page, previouslyMatched || relevant.length > 0),
+      };
+    }
+    if (relevant.length > 0 || previouslyMatched) {
+      return { items: relevant, nextCursor: null };
     }
     items.length = 0;
     seen.clear();
@@ -457,7 +505,7 @@ function sourceLookupFailure(error) {
     : status != null
       ? "HTTP_ERROR"
       : error instanceof SyntaxError ||
-          /^MangaFire (lookup invalid items array|identity could not be verified from the source)$/.test(value)
+          /^MangaFire (lookup invalid items array|lookup cursor is invalid|identity could not be verified from the source)$/.test(value)
         ? "INVALID_RESPONSE"
         : "UNCLASSIFIED_ERROR";
   const reasonMatch = /^MangaFire v2 ([A-Z0-9_]+)$/.exec(value);
@@ -562,25 +610,8 @@ async function chapters(input) {
   };
 }
 
-async function currentChapterId(externalWorkId, language, requestedId, chapterNumber) {
-  const matches = [];
-  for (let page = 1; page <= 8; page++) {
-    const inventory = await chaptersForTitle(externalWorkId, language, page);
-    const items = Array.isArray(inventory?.items) ? inventory.items : [];
-    if (items.some((item) => String(item?.id) === requestedId)) return requestedId;
-    if (Number.isFinite(chapterNumber)) {
-      for (const item of items) {
-        if (Number(item?.number) === chapterNumber && item?.id != null) matches.push(String(item.id));
-      }
-    }
-    if (inventory?.meta?.hasNext !== true) break;
-  }
-  const unique = [...new Set(matches)];
-  return unique.length === 1 ? unique[0] : null;
-}
-
 async function pages(input) {
-  let providerChapterId = cleanText(input?.providerChapterId);
+  const providerChapterId = cleanText(input?.providerChapterId);
   if (!providerChapterId) throw new Error("MangaFire page request is missing providerChapterId");
 
   const binding = input?.binding ?? {};
@@ -595,22 +626,9 @@ async function pages(input) {
     response = await pagesForChapter(providerChapterId);
   } catch (error) {
     if (error?.httpStatus !== 404) throw error;
-    // A stored chapter id can outlive the v2 chapter namespace. Re-read the
-    // work inventory once and retry only when that same id is still published.
-    const chapterNumber = input?.chapterNumber == null ? null : Number(input.chapterNumber);
-    const currentId = await currentChapterId(externalWorkId, language, providerChapterId, chapterNumber);
-    if (currentId == null) {
-      return { type: "page_failure", pageFailureStage: "STALE_CHAPTER_MAPPING" };
-    }
-    try {
-      response = await pagesForChapter(currentId);
-    } catch (retryError) {
-      if (retryError?.httpStatus === 404) {
-        return { type: "page_failure", pageFailureStage: "STALE_CHAPTER_MAPPING" };
-      }
-      throw retryError;
-    }
-    providerChapterId = currentId;
+    // A missing native ID is stale evidence, not permission to select a
+    // different chapter by its displayed number. No automatic replacement.
+    return { type: "page_failure", pageFailureStage: "STALE_CHAPTER_MAPPING" };
   }
   const data = response?.data;
   if (!data || typeof data !== "object") {

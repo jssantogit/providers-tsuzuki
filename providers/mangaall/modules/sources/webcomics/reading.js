@@ -138,11 +138,37 @@ function queryRelation(exact,qualified,score) {
 export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
   async function lookup(input) {
     const facet=input?.requestedLanguage; language(facet);
-    const word=safeText(input?.titles?.[0],160);
-    if (!word) throw Error("MangaAll missing lookup title");
-    const page=input.cursor==null?1:Number(input.cursor);
-    if (!Number.isInteger(page)||page<1||page>64||(input.cursor!=null&&String(page)!==input.cursor))
-      throw Error("MangaAll invalid cursor");
+    const primary=safeText(input?.titles?.[0],160);
+    if (!primary) throw Error("MangaAll missing lookup title");
+    // Source-ranked results are not identity evidence. If the first supplied
+    // native title yields no exact hit through its terminal search page,
+    // continue with at most two independently provided alternate titles.
+    // Do not invent translations, derive guesses from tokens, or query titles
+    // discovered in unrelated search results.
+    const queries=[primary];
+    for(const raw of input.titles.slice(1)){
+      if(queries.length===3)break;
+      const value=typeof raw==="string"?sampleText(raw.trim()):null;
+      if(value&&!exactLookupTitleMatches(queries,value))queries.push(value);
+    }
+    const queryKey=fingerprint([facet,...queries]);
+    let variant=0,page=1,seenExact=false;
+    if(input.cursor!=null){
+      if(typeof input.cursor!=="string")throw Error("MangaAll invalid cursor");
+      if(/^[1-9]\d*$/.test(input.cursor)){
+        page=Number(input.cursor);
+        // Legacy numeric cursors cannot establish whether an earlier page
+        // matched; conservatively avoid alternate-query expansion thereafter.
+        seenExact=page>1;
+      }else{
+        const match=/^q1:([a-f0-9]{8}):([0-2]):([1-9]\d?):([01])$/.exec(input.cursor);
+        if(!match||match[1]!==queryKey)throw Error("MangaAll invalid cursor");
+        variant=Number(match[2]);page=Number(match[3]);seenExact=match[4]==="1";
+      }
+      if(!Number.isInteger(page)||page<1||page>64||variant>=queries.length)
+        throw Error("MangaAll invalid cursor");
+    }
+    const word=queries[variant];
     const sampling=input?.titleSamples===true&&typeof input.observeTitleSample==="function";
     if(sampling)await input.observeTitleSample({kind:"query",query:sampleText(word),page,
       variants:(Array.isArray(input.diagnosticTitleVariants)?input.diagnosticTitleVariants:[])
@@ -259,7 +285,15 @@ export function createWebcomicsAdapter(api = createWebcomicsPublicTransport()) {
       items.push(item);
     }
     if(data.pagination.next&&page===64)throw Error("MangaAll lookup cursor budget exhausted");
-    return {items,nextCursor:data.pagination.next?String(page+1):null};
+    seenExact ||= items.some(item=>exactLookupTitleMatches(input.titles,item.title)||
+      (item.aliases??[]).some(alias=>exactLookupTitleMatches(input.titles,alias)));
+    let nextCursor=null;
+    if(data.pagination.next){
+      nextCursor=queries.length===1?String(page+1):"q1:"+queryKey+":"+variant+":"+(page+1)+":"+(seenExact?"1":"0");
+    }else if(!seenExact&&variant+1<queries.length){
+      nextCursor="q1:"+queryKey+":"+(variant+1)+":1:0";
+    }
+    return {items,nextCursor};
   }
   async function inventory(work,facet,pageLimit=50,sort="desc",selectedId=null,stopAfterFirstFree=false) {
     language(facet);

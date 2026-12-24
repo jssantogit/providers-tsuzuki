@@ -1,0 +1,68 @@
+name: Smoke19 reconciled provider candidate (offline)
+
+on:
+  push:
+    branches:
+      - fix/smoke19-reconciled-provider-candidate-20261224
+
+permissions:
+  contents: read
+
+jobs:
+  inventory-contracts:
+    name: Current candidate source and entrypoint regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Confirm immutable publication artifacts and scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code 4885a14760e9b07c7c051ffe64347a7072a8f06b -- dist repository providers/mangafire review
+          node tooling/verify_index.mjs
+          python3 - <<'PY'
+          import json
+          m=json.load(open('providers/mangaall/manifest.json'))
+          assert m['version']['code']==21 and m['publication']=='development'
+          PY
+      # Code14/15 and pre-code19 manifest fixtures run in the separate
+      # historical Provider CI; they intentionally reject later manifests.
+      - name: Exercise current router, direct adapters and actual WEBTOON entrypoint
+        run: |
+          set -euo pipefail
+          node tooling/test_mangaall_five_source_research.mjs providers/mangaall
+          node tooling/test_mangaall_eight_source_contract.mjs providers/mangaall
+          node tooling/test_mangaall_router_telemetry.mjs providers/mangaall
+          node tooling/test_mangaall_comick_ball_pagination.mjs providers/mangaall
+          node tooling/test_mangaall_expanded_fair_output.mjs providers/mangaall
+          node tooling/test_mangaall_partial_research_registry.mjs providers/mangaall
+          node tooling/test_mangaall_detail_partial.mjs providers/mangaall
+          node tooling/test_mangaall_comick_public_search.mjs providers/mangaall
+          node tooling/test_mangaall_atsumaru_direct.mjs providers/mangaall
+          node tooling/test_mangaall_mangaball_direct.mjs providers/mangaall
+          node tooling/test_mangaall_onisaga_kagane_direct.mjs providers/mangaall
+          node tooling/test_mangaall_comikey_webcomics.mjs providers/mangaall
+          node tooling/test_mangaall_kagane_catalog_probe.mjs
+          node tooling/test_mangaall_webtoon.mjs providers/mangaall
+          node tooling/test_mangaall_code19_mangafire_runtime.mjs providers/mangaall
+          node tooling/test_mangaall_v2_lookup_pagination.mjs providers/mangaall
+      - name: Build and inspect a non-published development package
+        run: |
+          python3 tooling/build_provider.py providers/mangaall /tmp/mangaall-code21-dev.tsz
+          python3 - <<'PY'
+          import json,zipfile
+          with zipfile.ZipFile('/tmp/mangaall-code21-dev.tsz') as z:
+              m=json.loads(z.read('manifest.json'))
+              assert m['version']['code']==21 and m['publication']=='development'
+              assert z.testzip() is None
+          PY
+          git diff --exit-code 4885a14760e9b07c7c051ffe64347a7072a8f06b -- dist repository

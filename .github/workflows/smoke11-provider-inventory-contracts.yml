@@ -1,0 +1,50 @@
+name: Smoke11 provider inventory contracts (offline)
+
+on:
+  push:
+    branches:
+      - fix/smoke11-provider-inventory-20261223
+      - fix/smoke12-provider-mangafire-pagination-20261223
+
+permissions:
+  contents: read
+
+jobs:
+  inventory-contracts:
+    name: Current candidate source and entrypoint regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm immutable publication artifacts and scope
+        run: |
+          set -euo pipefail
+          git diff --exit-code b531e20b0880f40df83c8098c790cd22bde1c791 -- dist repository providers/mangafire providers/mangaall/manifest.json review
+          node tooling/verify_index.mjs
+      # Code14/15 and pre-code19 manifest fixtures run in the separate
+      # historical Provider CI; they intentionally reject later manifests.
+      - name: Exercise current router, direct adapters and actual WEBTOON entrypoint
+        run: |
+          set -euo pipefail
+          node tooling/test_mangaall_five_source_research.mjs providers/mangaall
+          node tooling/test_mangaall_eight_source_contract.mjs providers/mangaall
+          node tooling/test_mangaall_router_telemetry.mjs providers/mangaall
+          node tooling/test_mangaall_comick_ball_pagination.mjs providers/mangaall
+          node tooling/test_mangaall_expanded_fair_output.mjs providers/mangaall
+          node tooling/test_mangaall_partial_research_registry.mjs providers/mangaall
+          node tooling/test_mangaall_detail_partial.mjs providers/mangaall
+          node tooling/test_mangaall_comick_public_search.mjs providers/mangaall
+          node tooling/test_mangaall_atsumaru_direct.mjs providers/mangaall
+          node tooling/test_mangaall_mangaball_direct.mjs providers/mangaall
+          node tooling/test_mangaall_onisaga_kagane_direct.mjs providers/mangaall
+          node tooling/test_mangaall_comikey_webcomics.mjs providers/mangaall
+          node tooling/test_mangaall_kagane_catalog_probe.mjs
+          node tooling/test_mangaall_webtoon.mjs providers/mangaall
+          node tooling/test_mangaall_code19_mangafire_runtime.mjs providers/mangaall
+          node tooling/test_mangaall_v2_lookup_pagination.mjs providers/mangaall
