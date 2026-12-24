@@ -19,13 +19,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Build and sign smoke repository
-        env:
-          TSUZUKI_PROVIDER_SIGNING_KEY_PEM: ${{ secrets.TSUZUKI_PROVIDER_SIGNING_KEY_PEM }}
+      - name: Verify the existing signed main layout
         run: |
           set -euo pipefail
           node tooling/test_mangafire_v2_contract.mjs
           node tooling/verify_index.mjs
+      - name: Build and sign the smoke branch index
+        env:
+          TSUZUKI_PROVIDER_SIGNING_KEY_PEM: ${{ secrets.TSUZUKI_PROVIDER_SIGNING_KEY_PEM }}
+        run: |
+          set -euo pipefail
           mkdir -p dist/providers
           python3 - <<'PY'
           import json, pathlib, subprocess
@@ -38,6 +41,15 @@ jobs:
               subprocess.run(['python3', 'tooling/build_provider.py', str(manifest_path.parent), str(output)], check=True)
           PY
           python3 tooling/prepare_publication.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path('repository/config.json')
+          config = json.loads(path.read_text())
+          branch = 'fix/smoke18-mangafire-search-pagination-0e02'
+          config['artifactBaseUrl'] = f'https://raw.githubusercontent.com/jssantogit/providers-tsuzuki/{branch}/dist/providers'
+          path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + '\n')
+          PY
           node tooling/build_index.mjs
           node tooling/sign_index.mjs
           node tooling/verify_index.mjs

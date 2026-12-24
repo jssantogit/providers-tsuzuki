@@ -562,18 +562,25 @@ async function chapters(input) {
   };
 }
 
-async function currentChapterId(externalWorkId, language, requestedId) {
+async function currentChapterId(externalWorkId, language, requestedId, chapterNumber) {
+  const matches = [];
   for (let page = 1; page <= 8; page++) {
     const inventory = await chaptersForTitle(externalWorkId, language, page);
     const items = Array.isArray(inventory?.items) ? inventory.items : [];
     if (items.some((item) => String(item?.id) === requestedId)) return requestedId;
-    if (inventory?.meta?.hasNext !== true) return null;
+    if (Number.isFinite(chapterNumber)) {
+      for (const item of items) {
+        if (Number(item?.number) === chapterNumber && item?.id != null) matches.push(String(item.id));
+      }
+    }
+    if (inventory?.meta?.hasNext !== true) break;
   }
-  return null;
+  const unique = [...new Set(matches)];
+  return unique.length === 1 ? unique[0] : null;
 }
 
 async function pages(input) {
-  const providerChapterId = cleanText(input?.providerChapterId);
+  let providerChapterId = cleanText(input?.providerChapterId);
   if (!providerChapterId) throw new Error("MangaFire page request is missing providerChapterId");
 
   const binding = input?.binding ?? {};
@@ -590,11 +597,20 @@ async function pages(input) {
     if (error?.httpStatus !== 404) throw error;
     // A stored chapter id can outlive the v2 chapter namespace. Re-read the
     // work inventory once and retry only when that same id is still published.
-    const currentId = await currentChapterId(externalWorkId, language, providerChapterId);
+    const chapterNumber = input?.chapterNumber == null ? null : Number(input.chapterNumber);
+    const currentId = await currentChapterId(externalWorkId, language, providerChapterId, chapterNumber);
     if (currentId == null) {
       return { type: "page_failure", pageFailureStage: "STALE_CHAPTER_MAPPING" };
     }
-    response = await pagesForChapter(currentId);
+    try {
+      response = await pagesForChapter(currentId);
+    } catch (retryError) {
+      if (retryError?.httpStatus === 404) {
+        return { type: "page_failure", pageFailureStage: "STALE_CHAPTER_MAPPING" };
+      }
+      throw retryError;
+    }
+    providerChapterId = currentId;
   }
   const data = response?.data;
   if (!data || typeof data !== "object") {
