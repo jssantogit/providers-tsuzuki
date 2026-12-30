@@ -20,6 +20,21 @@ assert.throws(() => normalizeV2("search", wrap({data: [{...title, hid: "other"}]
 assert.throws(() => normalizeV2("search", wrap({items: [title], meta})), /SEARCH_SHAPE/);
 assert.throws(() => normalizeV2("search", wrap({data: [title]})), /MISSING_PAGINATION/);
 assert.throws(() => normalizeV2("search", wrap({data: [title], meta: {...meta, has_more: false}})), /PAGINATION_CONFLICT/);
+const liveSearchMeta = { page: 1, limit: 20, has_more: true };
+const liveSearch = normalizeV2("search", wrap({
+  data: [{ id: "dkw", title: "Fixture" }],
+  meta: liveSearchMeta,
+}));
+assert.equal(liveSearch.items[0].hid, "dkw");
+assert.equal(liveSearch.meta.hasNext, true);
+assert.equal(liveSearch.meta.lastPage, 2);
+const emptySearch = normalizeV2("search", wrap({ data: [], meta: { page: 1, limit: 20, has_more: false } }));
+assert.equal(emptySearch.items.length, 0);
+assert.equal(emptySearch.meta.hasNext, false);
+assert.equal(emptySearch.meta.lastPage, 1);
+assert.throws(() => normalizeV2("search", wrap({ data: [], meta: { page: 1, limit: 20 } })), /INVALID_HAS_MORE/);
+const chapterMeta = { page: 1, last_page: 2, total: 3, has_more: true };
+assert.equal(normalizeV2("inventory", wrap({ data: [chapter], meta: chapterMeta }), { id: "work-1", language: "en" }).meta.hasNext, true);
 const inv = normalizeV2("inventory", wrap({data: [chapter], meta}), {id: "work-1", language: "en"});
 assert.equal(inv.items[0].createdAt, 12);
 assert.equal(inv.items[0].id, "c-1");

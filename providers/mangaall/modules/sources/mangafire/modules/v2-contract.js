@@ -41,6 +41,12 @@ function titleRecord(row) {
 
 function pagination(meta, page) {
   requireValue(object(meta), "MISSING_PAGINATION");
+  // Live search pages publish has_more and omit last_page. Chapter lists still
+  // send last_page, and those responses keep the strict agreement checks.
+  if (meta.last_page == null) {
+    requireValue(typeof meta.has_more === "boolean", "INVALID_HAS_MORE");
+    return { lastPage: meta.has_more ? page + 1 : page, hasNext: meta.has_more };
+  }
   requireValue(Number.isInteger(meta.last_page) && meta.last_page >= page && meta.last_page <= 10000, "INVALID_LAST_PAGE");
   requireValue(typeof meta.has_more === "boolean" && meta.has_more === (page < meta.last_page), "PAGINATION_CONFLICT");
   return { lastPage: meta.last_page, hasNext: meta.has_more };

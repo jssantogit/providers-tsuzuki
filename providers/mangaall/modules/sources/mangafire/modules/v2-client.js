@@ -89,7 +89,7 @@ export function createMangaFireV2Client(request) {
     return normalizeV2(operation, { statusCode: status, body, encrypted: response.encrypted }, options);
   };
   return {
-    searchTitles: (title, language) => execute("search", { title, language }),
+    searchTitles: (title, language, page = 1) => execute("search", { title, language, page }),
     titleDetails: id => execute("detail", { id }),
     chaptersForTitle: (id, language, page) => execute("inventory", { id, language, page }),
     pagesForChapter: id => execute("pages", { id }),

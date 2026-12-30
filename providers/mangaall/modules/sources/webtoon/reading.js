@@ -112,11 +112,17 @@ function pageIdentity(html,w,kind,episode=null){
   return false;
 }
 function nextPage(html,page,w=null){
-  for(const {a} of anchors(html)){
-    if(!(cls(a,"pg_next")||cls(a,"pagination")||cls(a,"pg_page")||a.rel==="next"||/^\d+$/.test(a["aria-label"]??"")))continue;
+  for(const {a,inner} of anchors(html)){
+    const params=[...(a.href??"").matchAll(/(?:[?&])page=([^&#]*)(?=&|$)/g)];
+    if(params.length!==1||!(/^[1-9]\d*$/.test(params[0][1])))continue;
+    const next=Number(params[0][1]);
+    if(!Number.isSafeInteger(next)||next<=page)continue;
     if(w&&workLink(a.href,w.facet)!==w.key)continue;
-    const m=/(?:[?&])page=([1-9]\d*)(?:&|$)/.exec(a.href??"");
-    if(m&&Number(m[1])>page)return true;
+    const marked=cls(a,"pg_next")||cls(a,"pagination")||cls(a,"pg_page")||a.rel==="next"||/^\d+$/.test(a["aria-label"]??"");
+    // Native numbered controls can be unclassed anchors with nested spans.
+    // For inventories only, accept an explicit number matching the same-work
+    // page parameter; never infer continuation from arbitrary external links.
+    if(marked||(w&&label(inner)===String(next)))return true;
   }
   return false;
 }
@@ -203,6 +209,11 @@ export function createWebtoonPublicTransport(){
 export function createWebtoonAdapter(get=createWebtoonPublicTransport()){
   async function listDocument(w,page){
     const html=await get(listUrl(w,page));
+    // Explicit challenges are terminal and never treated as an individual
+    // malformed detail. Do not probe additional work URLs on a challenge.
+    if(/<(?:form|div)\b[^>]*(?:id|class)\s*=\s*["'][^"']*\b(?:challenge-form|cf-chl-captcha|g-recaptcha|h-captcha)\b[^"']*["']/i.test(html)){
+      const error=Error("WEBTOON public document challenged");error.challengeRequired=true;throw error;
+    }
     if(!pageIdentity(html,w,"list"))invalid();
     return html;
   }
@@ -227,29 +238,46 @@ export function createWebtoonAdapter(get=createWebtoonPublicTransport()){
       seen.add(key);
       const item={externalWorkId:key,title:name,language:facet};
       if(items.length<3&&exactLookupTitleMatches(input.titles,name)){
-        const w=workParts(key,facet),details=await listDocument(w,1);
-        const official=textByClass(details,["subj"],"h1|h3")[0];
-        if(!official||!exactLookupTitleMatches([name],official))invalid();
-        item.title=official;item.aliases=official===name?[]:[name];
-        const credits=creatorNames(details);
-        item.authors=credits.length?credits:textByClass(details,["author"],"a|span").filter(v=>v.length<=128).slice(0,8);
-        item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
-        if(input.coverageEvidenceVersion===1){
-          // Verified bibliography and public episode inventory are independent.
-          // A malformed episode must not erase a verified work or become an
-          // empty/complete inventory. The chapters and pages paths still fail closed.
-          try {
-            const {rows}=episodeRows(details,w),more=nextPage(details,1,w);
-            item.coverageOutcome=rows.length?"OBSERVED":more?"UNKNOWN":"EMPTY";
-            if(rows.length||!more){
-              item.coverageObservedCount=rows.length;item.coverageHasMore=more;
-              const numbers=rows.map(r=>r.rawNumber).filter(n=>n!==null).map(n=>Math.round(n*1000));
-              if(numbers.length){item.coverageMinMilli=Math.min(...numbers);item.coverageMaxMilli=Math.max(...numbers);}
+        try {
+          const w=workParts(key,facet),details=await listDocument(w,1);
+          const official=textByClass(details,["subj"],"h1|h3")[0];
+          if(!official||!exactLookupTitleMatches([name],official))invalid();
+          const credits=creatorNames(details);
+          const authors=credits.length?credits:textByClass(details,["author"],"a|span").filter(v=>v.length<=128).slice(0,8);
+          item.title=official;item.aliases=official===name?[]:[name];
+          item.authors=authors;
+          item.detailOutcome=item.aliases.length?"VERIFIED_WITH_ALIASES":"VERIFIED_NO_ALIASES";
+          if(input.coverageEvidenceVersion===1){
+            // Verified bibliography and public episode inventory are independent.
+            // A malformed episode must not erase a verified work or become an
+            // empty/complete inventory. The chapters and pages paths still fail closed.
+            try {
+              const {rows}=episodeRows(details,w),more=nextPage(details,1,w);
+              item.coverageOutcome=rows.length?"OBSERVED":more?"UNKNOWN":"EMPTY";
+              if(rows.length||!more){
+                item.coverageObservedCount=rows.length;item.coverageHasMore=more;
+                const numbers=rows.map(r=>r.rawNumber).filter(n=>n!==null).map(n=>Math.round(n*1000));
+                if(numbers.length){item.coverageMinMilli=Math.min(...numbers);item.coverageMaxMilli=Math.max(...numbers);}
+              }
+            } catch(error) {
+              if(error?.message!=="MangaAll invalid API response")throw error;
+              item.coverageOutcome="FAILED";
             }
-          } catch(error) {
-            if(error?.message!=="MangaAll invalid API response")throw error;
-            item.coverageOutcome="FAILED";
           }
+        } catch(error) {
+          // A broken details response does not erase independent search hits.
+          // Keep only the observed search locator/title; no authority, alias or
+          // coverage evidence is manufactured. Refusal/rate limit and unknown
+          // transport errors (e.g. cancellation) remain terminal.
+          const status=error?.httpStatus;
+          if([401,403,429,451].includes(status)||error?.challengeRequired===true)throw error;
+          if(error?.message!=="MangaAll invalid API response"&&
+             !(Number.isInteger(status)&&status>=400&&status<=599))throw error;
+          delete item.aliases;delete item.authors;
+          delete item.coverageOutcome;delete item.coverageObservedCount;
+          delete item.coverageHasMore;delete item.coverageMinMilli;delete item.coverageMaxMilli;
+          item.title=name;item.detailOutcome="DETAIL_FAILED";
+          if(Number.isInteger(status))item.detailHttpStatus=status;
         }
       }
       items.push(item);if(items.length>200)invalid();

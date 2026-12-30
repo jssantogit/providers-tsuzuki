@@ -168,7 +168,52 @@ export async function runFixtures({createWebcomicsAdapter,createComikeyCatalogAd
     "search credit never replaces the explicit detail credit");
   recoveryMode="bad-author";
   check(!(await recover()).authors.length,"malformed detail credit cannot be replaced by search credit");
-  const samples=[],sampleCalls=[];
+  // Alternate queries come only from the caller's independently supplied
+  // title list. No token-overlap row can create a new alias or search query.
+  const variantCalls=[];
+  const variants=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route==="search"){
+      variantCalls.push({word:body.word,page:body.page,lang});
+      if(body.word==="Localized name")
+        return {list:[{book_id:work,name:"Localized name"}],pagination:{next:false}};
+      return {list:[{book_id:paid,name:"Different title"}],pagination:{next:false}};
+    }
+    if(route==="info")return {book_id:body.book_id,
+      name:body.book_id===work?"Localized name":"Different title",author:"Author"};
+    if(route==="chapter/list")return {list:[{chapter_id:chapter,index:1,name:"Chapter 1",is_pay:false}],pagination:{next:false}};
+    throw Error("unexpected route");
+  });
+  const titles=["Native title","native-title","Localized name","Unused alternative","Out-of-budget alternative"];
+  const alternateInput={titles,requestedLanguage:"pt",coverageEvidenceVersion:1};
+  const initial=await variants.lookup(alternateInput);
+  check(initial.nextCursor?.startsWith("q1:")&&
+    !initial.items.some(item=>lookupTitleMatches(titles,item)),
+    "no-match page preserves bounded alternate-title continuation without admitting overlap");
+  const beforeVariant=variantCalls.length;
+  await rejects(()=>variants.lookup({...alternateInput,titles:["Different title","Localized name"],cursor:initial.nextCursor}),/invalid cursor/);
+  await rejects(()=>variants.lookup({...alternateInput,requestedLanguage:"en",cursor:initial.nextCursor}),/invalid cursor/);
+  check(variantCalls.length===beforeVariant,"alternate continuation bound to supplied titles and facet");
+  const alternateHit=await variants.lookup({...alternateInput,cursor:initial.nextCursor});
+  check(alternateHit.items[0].title==="Localized name"&&alternateHit.items[0].coverageOutcome==="OBSERVED"&&
+    alternateHit.nextCursor===null,"verified exact alias yields free coverage and terminates alternate lookup");
+  check(variantCalls.map(c=>c.word).join("|")==="Native title|Localized name",
+    "equivalent aliases deduplicated; no unrelated title query or extra alias request");
+  const pagedVariantCalls=[];
+  const pagedVariants=createWebcomicsAdapter(async(route,lang,body)=>{
+    if(route==="search"){
+      pagedVariantCalls.push(body.word+":"+body.page);
+      return body.page===1?{list:[{book_id:work,name:"Native title"}],pagination:{next:true}}:
+        {list:[{book_id:paid,name:"Other"}],pagination:{next:false}};
+    }
+    if(route==="info")return {book_id:body.book_id,name:body.book_id===work?"Native title":"Other"};
+    throw Error("unexpected route");
+  });
+  const pvInput={titles:["Native title","Other alias"],requestedLanguage:"pt"};
+  const pv1=await pagedVariants.lookup(pvInput);
+  const pv2=await pagedVariants.lookup({...pvInput,cursor:pv1.nextCursor});
+  check(pagedVariantCalls.join(",")==="Native title:1,Native title:2"&&pv2.nextCursor===null,
+    "matching earlier search page suppresses needless alias expansion after terminal page");
+    const samples=[],sampleCalls=[];
   const sampled=createWebcomicsAdapter(async(route,lang,body)=>{
     sampleCalls.push({route,lang,body});
     if(route==="search")return {list:[

@@ -17,7 +17,7 @@ globalThis.tsuzuki = {http: {async request(method,url,headers) {
   calls.push(target.pathname);
   if (denial != null) return JSON.stringify({statusCode:denial,body:""});
   let body;
-  if (target.pathname === "/api/v2/titles") body={data:[title],meta};
+  if (target.pathname === "/api/v2/titles") body={data:[title],meta:{page:1,limit:20,has_more:false}};
   else if (target.pathname === "/api/v2/titles/work1") body={data:title};
   else if (target.pathname === "/api/v2/titles/work1/chapters") body={data:[chapter],meta};
   else if (target.pathname === "/api/v2/chapters/123") {

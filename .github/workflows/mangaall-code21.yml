@@ -1,0 +1,63 @@
+name: MangaALL code21 release preflight
+on:
+  push:
+    branches: ['release/mangaall-code21-20261230']
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify signed base and reader contracts
+        run: |
+          set -euo pipefail
+          node tooling/verify_index.mjs
+          node tooling/test_mangafire_v2_contract.mjs
+          node tooling/test_mangaall_v2_lookup_pagination.mjs providers/mangaall
+          node tooling/test_mangaall_five_source_research.mjs providers/mangaall
+          node tooling/test_mangaall_eight_source_contract.mjs providers/mangaall
+          node tooling/test_mangaall_router_telemetry.mjs providers/mangaall
+          node tooling/test_mangaall_comick_ball_pagination.mjs providers/mangaall
+          node tooling/test_mangaall_expanded_fair_output.mjs providers/mangaall
+          node tooling/test_mangaall_partial_research_registry.mjs providers/mangaall
+          node tooling/test_mangaall_detail_partial.mjs providers/mangaall
+          node tooling/test_mangaall_comick_public_search.mjs providers/mangaall
+          node tooling/test_mangaall_atsumaru_direct.mjs providers/mangaall
+          node tooling/test_mangaall_mangaball_direct.mjs providers/mangaall
+          node tooling/test_mangaall_onisaga_kagane_direct.mjs providers/mangaall
+          node tooling/test_mangaall_comikey_webcomics.mjs providers/mangaall
+          node tooling/test_mangaall_kagane_catalog_probe.mjs
+          node tooling/test_mangaall_webtoon.mjs providers/mangaall
+          node tooling/test_mangaall_code19_mangafire_runtime.mjs providers/mangaall
+          node tooling/test_mangaall_v2_lookup_pagination.mjs providers/mangaall
+      - name: Check deterministic release
+        run: |
+          set -euo pipefail
+          artifact=dist/providers/app.tsuzuki.mangaall-21.tsz
+          python3 tooling/build_provider.py providers/mangaall "$artifact"
+          python3 tooling/build_provider.py providers/mangaall /tmp/check.tsz
+          cmp "$artifact" /tmp/check.tsz
+          sha256sum "$artifact"
+          python3 tooling/prepare_publication.py
+          node tooling/build_index.mjs
+          python3 - <<'PY'
+          import json,subprocess
+          old=json.loads(subprocess.check_output(['git','show','HEAD:dist/index.payload.json']))
+          new=json.load(open('dist/index.payload.json'))
+          key='app.tsuzuki.mangaall'
+          def others(x): return [p for p in x['providers'] if p['providerId']!=key]
+          assert others(old)==others(new)
+          assert old['sequence']==44 and new['sequence']==45
+          assert old['revokedArtifactSha256']==new['revokedArtifactSha256']
+          assert old['nextSigningKey']==new['nextSigningKey']
+          assert [p['versionCode'] for p in new['providers'] if p['providerId']==key]==[21]
+          PY
