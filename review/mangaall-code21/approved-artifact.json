@@ -1,0 +1,19 @@
+{
+  "authorization": "PUBLISH_MANGAALL_CODE21",
+  "reviewStatus": "approved",
+  "versionName": "0.7.8",
+  "versionCode": 21,
+  "artifactSha256": "48990d870f2991a6e7f7a3a9e8c25a85ad4e7dd1419b1e809d98b1a700dde78b",
+  "priorSequence": 44,
+  "priorCode19Sha256": "06ffeedb4d662afde72dafe2cb38d920618e9dce7353e975a312fe28f465e476",
+  "providerCiHead": "3c365110ddc8cfac1a5c63dc5bf581006a90d4fa",
+  "providerCiConclusion": "success",
+  "providerCiRun": 52758430632,
+  "providerPreflightRun": 52758430822,
+  "hostCiHead": "ff34cf8211e00f32a123a4a8bfaa2a7e9a54d9ee",
+  "hostCiRun": 52758625602,
+  "hostCiConclusion": "success",
+  "hostPackageIntegrationRun": 52758938756,
+  "hostPackageIntegrationHead": "e1d67d197a8ec98493102fe8848ec0af32babfd2",
+  "hostPackageIntegration": "success"
+}

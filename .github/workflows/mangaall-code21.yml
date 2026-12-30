@@ -1,16 +1,17 @@
-name: MangaALL code21 release preflight
+name: MangaALL code21 signed release
 on:
   push:
     branches: ['release/mangaall-code21-20261230']
 permissions:
-  contents: read
+  contents: write
+  actions: read
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -47,7 +48,38 @@ jobs:
           python3 tooling/build_provider.py providers/mangaall /tmp/check.tsz
           cmp "$artifact" /tmp/check.tsz
           sha256sum "$artifact"
+      - name: Verify release lock, previous package and successful CI heads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tooling python3 - <<'PY'
+          import os, json, subprocess
+          from pathlib import Path
+          from mangaall_code21_publication_gate import check_code21_publication, REVIEW_FILE
+          lock=json.loads(Path(REVIEW_FILE).read_text())
+          check_code21_publication(Path.cwd(), os.environ['GITHUB_EVENT_NAME'], lock['authorization'], lock['artifactSha256'])
+          for repo,run,head in [
+              ('providers-tsuzuki','providerCiRun','providerCiHead'),
+              ('providers-tsuzuki','providerPreflightRun','providerCiHead'),
+              ('tsuzuki','hostCiRun','hostCiHead'),
+              ('tsuzuki','hostPackageIntegrationRun','hostPackageIntegrationHead'),
+          ]:
+              r=json.loads(subprocess.check_output(['gh','api',f"repos/jssantogit/{repo}/actions/runs/{lock[run]}"]))
+              assert r['head_sha']==lock[head] and r['conclusion']=='success', run
+          subprocess.run(['git','diff','--exit-code',lock['providerCiHead'],'--','providers','repository','dist'],check=True)
+          PY
           python3 tooling/prepare_publication.py
+          # Sequence 45 was already signed on the isolated code20 smoke branch.
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          path=Path('repository/config.json')
+          c=json.loads(path.read_text())
+          assert c['sequence']==45 and c['artifactBaseUrl']=='https://raw.githubusercontent.com/jssantogit/providers-tsuzuki/main/dist/providers'
+          c['sequence']=46
+          path.write_text(json.dumps(c,indent=2,ensure_ascii=False)+'\n')
+          PY
           node tooling/build_index.mjs
           python3 - <<'PY'
           import json,subprocess
@@ -56,8 +88,24 @@ jobs:
           key='app.tsuzuki.mangaall'
           def others(x): return [p for p in x['providers'] if p['providerId']!=key]
           assert others(old)==others(new)
-          assert old['sequence']==44 and new['sequence']==45
+          assert old['sequence']==44 and new['sequence']==46
           assert old['revokedArtifactSha256']==new['revokedArtifactSha256']
           assert old['nextSigningKey']==new['nextSigningKey']
           assert [p['versionCode'] for p in new['providers'] if p['providerId']==key]==[21]
           PY
+      - name: Sign verified release
+        env:
+          TSUZUKI_PROVIDER_SIGNING_KEY_PEM: ${{ secrets.TSUZUKI_PROVIDER_SIGNING_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          node tooling/sign_index.mjs
+          node tooling/verify_index.mjs
+      - name: Stage atomic signed index on release branch
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add repository/config.json dist/index.json dist/index.payload.json
+          git add -f dist/providers/app.tsuzuki.mangaall-21.tsz
+          git commit -m '[publish] MangaALL 0.7.8 code21 sequence 46'
+          git push origin HEAD:"$GITHUB_REF"
